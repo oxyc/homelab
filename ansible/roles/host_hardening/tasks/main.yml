@@ -270,12 +270,17 @@
     name: smartmontools
     state: present
 
-- name: Disk-failure alert script (smartd -> HA webhook)
+# healthchecks.io first (same check as the ping below): HA may not be running, and a dying disk can
+# take it down. The next regular ping turns the check green again; that doesn't mean the disk is fine.
+- name: Disk-failure alert script (smartd -> healthchecks.io + HA webhook)
   ansible.builtin.copy:
     dest: /usr/local/bin/homelab-smartd-alert
     mode: "0755"
     content: |
       #!/bin/sh
+      [ ! -r /etc/homelab-healthcheck.env ] || . /etc/homelab-healthcheck.env
+      [ -z "$HEALTHCHECK_URL" ] || curl -fsS -m10 --retry 3 \
+        --data-binary "SMART: $SMARTD_MESSAGE ($SMARTD_DEVICE)" "$HEALTHCHECK_URL/fail" || true
       curl -fsS -m10 -X POST "http://{{ ha_ip }}:8123/api/webhook/homelab_alert" \
         -H 'Content-Type: application/json' \
         -d "{\"message\": \"SMART: $SMARTD_MESSAGE ($SMARTD_DEVICE)\"}" || true
