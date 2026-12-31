@@ -52,6 +52,9 @@ export timer and its systemd units to be discovered by accident months later.
 There is no `serve set-raw`, so the role diffs the live config and only resets + re-adds when it
 differs — a re-run with nothing to do reports `changed=0`.
 
+`ts_serve_folder` puts a folder of static files at `https://<tailnet>/`. It holds the start page from
+[home-usage](https://github.com/oxyc/home-usage): `usage.html` copied there as `index.html`, and `icon.png`.
+
 ## Layout
 
 ```
