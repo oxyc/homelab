@@ -7,13 +7,13 @@
 app_enabled: false
 
 # --- FUTURE: camera stack + Home Assistant (not deployed on this box yet) ---
-# The camera stack (Frigate/Scrypted/Caddy) will run as an UNPRIVILEGED Incus container with an
-# Incus `gpu` device (renderD128), and Home Assistant OS as an Incus KVM VM. Both are opt-in and
-# not yet validated on hardware. Both are containers (podman + Quadlet) — no VM, so the box stays
-# incus-base (no qemu).
+# The camera stack (Frigate + Caddy) runs as an UNPRIVILEGED Incus container with an Incus `gpu`
+# device (renderD128), and Home Assistant + Mosquitto in a container of their own. Both are opt-in
+# and not yet validated on hardware. No VM, so the box stays incus-base (no qemu).
 cameras_enabled: false
 ha_enabled: false
-# HomeKit/tunnel are opt-in Quadlet units in the camera container (empty = Frigate + Caddy only).
+# Apple Home comes from Home Assistant. Add `scrypted` only for what HA cannot do: talking back to the
+# doorbell from Apple Home, or HomeKit Secure Video of the 4K H.265 camera.
 compose_profiles: []
 
 # Tailscale auth key: NOT stored here. Read from the same .env (TS_AUTHKEY) so all

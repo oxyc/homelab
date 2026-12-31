@@ -23,7 +23,7 @@ done
 echo "▶ required keys present"
 if [ -f docker/.env ]; then
   while IFS= read -r k; do grep -qE "^$k=" docker/.env || bad ".env missing key: $k"; done \
-    < <(grep -hE "^[A-Z_]+=.*($ph)" docker/.env.example | grep -oE '^[A-Z_]+')
+    < <(grep -hE "^[A-Z0-9_]+=.*($ph)" docker/.env.example | grep -oE '^[A-Z0-9_]+')
 fi
 if [ -f ansible/group_vars/all.yml ]; then
   while IFS= read -r k; do grep -qE "^$k:" ansible/group_vars/all.yml || bad "all.yml missing var: $k"; done \
@@ -64,6 +64,8 @@ if [ -f docker/.env ]; then
   if ! ( set -a; . docker/.env ) >/dev/null 2>&1; then
     bad ".env doesn't source cleanly — a value has spaces/\$/backticks (use hex: openssl rand -hex 24)"
   fi
+  ic=$(grep -E '^[A-Z0-9_]+=.*[[:space:]]#' docker/.env | cut -d= -f1 | tr '\n' ' ')
+  [ -z "$ic" ] || bad ".env: move the trailing '# comment' to its own line (podman reads it as part of the value): $ic"
   cp=$(getenv FRIGATE_CAM_PASS docker/.env)
   if [ -n "$cp" ] && [ "$cp" != "changeme" ] && ! printf '%s' "$cp" | grep -qE '^[A-Za-z0-9]+$'; then
     bad "FRIGATE_CAM_PASS must be alphanumeric only (Reolink RTMP bug)"

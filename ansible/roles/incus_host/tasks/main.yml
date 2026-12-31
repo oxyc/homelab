@@ -7,7 +7,7 @@
     state: present
     update_cache: true
   # The full `incus` package (VM support) is deliberately NOT installed here — it pulls
-  # qemu-system-x86, and nothing here uses a VM: every guest (gondola, den, future Frigate/Scrypted,
+  # qemu-system-x86, and nothing here uses a VM: every guest (gondola, den, future Frigate,
   # and Home Assistant — now the ha_container role, not a HAOS VM) is a container. So incus-base is
   # all this box ever needs.
 

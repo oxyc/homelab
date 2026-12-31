@@ -18,12 +18,13 @@
 
 	@frigate host frigate.{$CADDY_LOCAL_DOMAIN}
 	handle @frigate {
-		reverse_proxy frigate:5000
+		reverse_proxy frigate:8971
 	}
 
 	@scrypted host scrypted.{$CADDY_LOCAL_DOMAIN}
 	handle @scrypted {
-		# Scrypted is host-networked; set SCRYPTED_HOST to the LXC IP when homekit is on.
+		# Only answers with the scrypted profile on. Scrypted is host-networked: SCRYPTED_HOST = the
+		# cameras container IP.
 		reverse_proxy https://{$SCRYPTED_HOST}:10443 {
 			transport http {
 				tls_insecure_skip_verify

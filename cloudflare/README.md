@@ -31,16 +31,16 @@ CF_TOKEN_FILE=~/.cf-token cloudflare/apply.sh --apply    # create what is missin
 
 The source-address migration is ordered to keep the public site up: Ansible starts the dedicated
 connector as a second replica, checks its service, then stops and removes the obsolete host unit. After
-confirming Den sees `.150` as the peer, set den-edge's trust list to the host's ordinary proxy address
-plus the connector's Cloudflare-only address, for example:
+confirming Den sees the connector's address as the peer, set den-edge's trust list to the host's ordinary
+proxy address plus the connector's Cloudflare-only address, for example:
 
 ```text
-EDGE_TRUSTED_PROXIES=192.168.86.149,cf:192.168.86.150
+EDGE_TRUSTED_PROXIES=<host IP>,cf:<connector IP>
 ```
 
 The role leaves the old host unit and config installed but stopped for rollback. Before the trust change,
 rollback is simply `systemctl enable --now cloudflared-private.service` on the host. After the trust
-change, restore the old bare `.149` trust before moving traffic back; never mark the shared `.149`
+change, restore the old bare host address before moving traffic back; never mark the shared host
 source as `cf:`.
 
 `apply.sh` never deletes. `MISMATCH` and `UNEXPECTED` are reported for a human, because the blast

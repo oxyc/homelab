@@ -1,22 +1,27 @@
-# Frigate config. Secrets via {FRIGATE_*} env vars (only FRIGATE_-prefixed work).
-# Works WITHOUT HomeKit. The go2rtc restreams below are reused by Scrypted later
-# (when you enable the `homekit` compose profile) — nothing here needs to change then.
+# Frigate 0.18 config. Secrets via {FRIGATE_*} env vars (only FRIGATE_-prefixed work).
+# This file only SEEDS a new install: Frigate saves UI edits (zones, masks) and its own version upgrades
+# into the live copy, so provision-cameras.sh never overwrites one that exists.
 #
-# CX820:  main = 4K H.265 (record, copy/no transcode), sub = H.264 (detect).
-# Doorbell (Reolink PoE Video Doorbell, 2K, 4:3): keep its main as H.264 if possible
-#          (then no transcode needed for HomeKit later). RTSP kept for 2-way audio.
+# front_yard: Reolink CX820. Main = 4K H.265 only (recorded as is), sub = H.264 (detect).
+# doorbell:   Reolink PoE Video Doorbell, 2K, 4:3. Keep its main H.264: Home Assistant hands that stream
+#             to Apple Home without converting it.
+# Both cameras: turn HTTP on, "On, fluency first", Interframe Space 1x (Reolink app or web page).
 
 mqtt:
   enabled: true
-  host: "{FRIGATE_MQTT_HOST}"     # HA Mosquitto add-on
+  host: "{FRIGATE_MQTT_HOST}"     # Mosquitto, in the HA container
   user: "{FRIGATE_MQTT_USER}"
   password: "{FRIGATE_MQTT_PASSWORD}"
 
+# Port 8971 (login required) serves plain HTTP: Caddy adds the real certificate, and Home Assistant
+# refuses Frigate's self-signed one.
+tls:
+  enabled: false
+
 # Object detection on the Intel UHD 630 iGPU via OpenVINO (uses the shader EUs) — far lower CPU/power
 # than CPU detection, and now clean under Incus (unprivileged `gpu` device; the old Proxmox privileged-
-# LXC friction that pushed this to CPU is gone). Shares the iGPU with vaapi decode (media engine) and,
-# when HomeKit is on, Scrypted's transcode — fine for 2 cameras. Move to a Coral (type: edgetpu) later
-# if that contends or when adding cameras. Requires /dev/dri in the container (Quadlet AddDevice).
+# LXC friction that pushed this to CPU is gone). Shares the iGPU with vaapi decode (media engine) — fine
+# for 2 cameras. Requires /dev/dri in the container (Quadlet AddDevice).
 detectors:
   ov:
     type: openvino
@@ -29,9 +34,9 @@ detectors:
 # boot, then re-run the provisioner. Export recipe: https://docs.frigate.video/configuration/object_detectors
 model:
   model_type: yolo-generic
-  width: 640                        # 640 (not 320): better on small/distant objects — people at the far
-  height: 640                       # gates ~20m down the yard. ~3x inference vs 320 but trivial at 3 fps
-  input_tensor: nchw                # / 2 cams on this iGPU. MUST match provision-cameras.sh IMG_SIZE.
+  width: 320                        # 320, as Frigate recommends: it crops to where the motion is, so a
+  height: 320                       # person at the far gates still fills the crop, at a quarter of 640's
+  input_tensor: nchw                # work. MUST match provision-cameras.sh IMG_SIZE.
   input_dtype: float
   path: /config/model_cache/yolo.onnx
   labelmap_path: /labelmap/coco-80.txt
@@ -49,40 +54,53 @@ model:
 ffmpeg:
   hwaccel_args: preset-vaapi      # iGPU decode for detect streams (record is copy)
 
+# One connection per camera stream, fanned out to recording, detection and live view. A main stream MUST
+# be named after its camera: Home Assistant's Frigate integration opens rtsp://<cameras>:8554/<camera>.
+# For talkback in Frigate's own UI, set FRIGATE_GO2RTC_WEBRTC_CANDIDATE_INTERNAL in .env.
 go2rtc:
+  rtsp:                           # 8554 is open to the whole Main network, so it asks for a login
+    username: "{FRIGATE_RTSP_USER}"
+    password: "{FRIGATE_RTSP_PASSWORD}"
   streams:
-    # --- CX820 (one connection, fanned out) ---
-    cx820_main:                   # H.265 4K
-      - "http://{FRIGATE_CX820_IP}/flv?port=1935&app=bcs&stream=channel0_main.bcs&user={FRIGATE_CAM_USER}&password={FRIGATE_CAM_PASS}"
+    front_yard:                   # H.265 4K
+      - "ffmpeg:http://{FRIGATE_CX820_IP}/flv?port=1935&app=bcs&stream=channel0_main.bcs&user={FRIGATE_CAM_USER}&password={FRIGATE_CAM_PASS}#video=copy#audio=copy#audio=opus"
       # RTSP fallback if FLV is flaky on your firmware:
       # - "rtsp://{FRIGATE_CAM_USER}:{FRIGATE_CAM_PASS}@{FRIGATE_CX820_IP}:554/h265Preview_01_main#backchannel=0"
-    cx820_sub:                    # H.264 low-res
-      - "http://{FRIGATE_CX820_IP}/flv?port=1935&app=bcs&stream=channel0_ext.bcs&user={FRIGATE_CAM_USER}&password={FRIGATE_CAM_PASS}"
+    front_yard_sub:               # H.264 low-res
+      - "ffmpeg:http://{FRIGATE_CX820_IP}/flv?port=1935&app=bcs&stream=channel0_ext.bcs&user={FRIGATE_CAM_USER}&password={FRIGATE_CAM_PASS}"
 
-    # --- Doorbell (PoE, 2K, 4:3). RTSP so the 2-way backchannel works for HomeKit later. ---
-    doorbell_main:                # keep H.264 if the app allows (HomeKit-friendly, no transcode)
-      - "rtsp://{FRIGATE_CAM_USER}:{FRIGATE_CAM_PASS}@{FRIGATE_DOORBELL_IP}:554/h264Preview_01_main"
+    doorbell:                     # H.264 2K
+      - "ffmpeg:http://{FRIGATE_DOORBELL_IP}/flv?port=1935&app=bcs&stream=channel0_main.bcs&user={FRIGATE_CAM_USER}&password={FRIGATE_CAM_PASS}#video=copy#audio=copy#audio=opus"
+      # Second source, only for talkback. No `ffmpeg:` prefix, or go2rtc cannot send audio to the camera.
+      - "rtsp://{FRIGATE_CAM_USER}:{FRIGATE_CAM_PASS}@{FRIGATE_DOORBELL_IP}/Preview_01_sub"
     doorbell_sub:
-      - "rtsp://{FRIGATE_CAM_USER}:{FRIGATE_CAM_PASS}@{FRIGATE_DOORBELL_IP}:554/h264Preview_01_sub#backchannel=0"
+      - "ffmpeg:http://{FRIGATE_DOORBELL_IP}/flv?port=1935&app=bcs&stream=channel0_ext.bcs&user={FRIGATE_CAM_USER}&password={FRIGATE_CAM_PASS}"
 
 cameras:
-  front:
+  front_yard:
     ffmpeg:
+      apple_compatibility: true                       # H.265 recordings that play on iPhone and Mac
       inputs:
-        - path: rtsp://127.0.0.1:8554/cx820_main      # H.265, copied to disk
+        - path: rtsp://127.0.0.1:8554/front_yard      # H.265, copied to disk
+          input_args: preset-rtsp-restream
           roles: [record]
-        - path: rtsp://127.0.0.1:8554/cx820_sub       # H.264, cheap detect
+        - path: rtsp://127.0.0.1:8554/front_yard_sub  # H.264, cheap detect
+          input_args: preset-rtsp-restream
           roles: [detect]
+    live:
+      streams:                     # the 4K stream needs a browser that plays H.265; the low one always works
+        High: front_yard
+        Low: front_yard_sub
     detect:
-      width: 640
-      height: 480
+      enabled: true                # size left out on purpose: Frigate reads the sub stream's own (16:9)
       fps: 3                       # 5->3: motion+detect work scales with fps (~40% less CPU) — plenty for a home NVR
     objects:
       # Wide net to start (detecting is cheap + motion-gated; filter with zones later). Trim after a
-      # week whatever never fires (likely bus/horse). Add cow/sheep (countryside view) or boat (water
+      # week whatever never fires (likely horse). Add cow/sheep (countryside view) or boat (water
       # sightline) if relevant. bird = expect volume from the trees → route to detections, not alerts.
-      track: [person, bicycle, car, motorcycle, bus, truck, bird, cat, dog, horse]
-    # --- Zones + alert routing (draw coords in the 0.17 UI, paste back; keep commented until then) ---
+      # Frigate's label list calls trucks and buses `car` too.
+      track: [person, bicycle, car, motorcycle, bird, cat, dog, horse]
+    # --- Zones + alert routing (draw coords in the Frigate UI, paste back; keep commented until then) ---
     # Property vocabulary = physical places, camera-agnostic (same names on every camera that sees them):
     #   platform  = the raised deck by the house (walkways + patio). Inner sanctum.
     #   yard      = the ~20m walk-through ground between deck and fence. Transit; we never dwell here.
@@ -112,19 +130,24 @@ cameras:
     #
     # Motion masks (cut noise + CPU): mask BEYOND the fence (road, across-street), the tree canopy (wind),
     # and the burnt-in timestamp. NOTE: a motion mask stops detection, NOT recording — to actually blank
-    # the neighbor out of the video, use the Reolink CAMERA-side privacy mask (see docs).
-    # motion:
-    #   mask:
-    #     - 0,0,0.15,0,0.15,0.08,0,0.08            # example: timestamp corner
+    # the neighbor out of the video, use the Reolink CAMERA-side privacy mask (see docs). Draw masks in
+    # the UI: 0.18 stores each one under a name.
 
   doorbell:
     ffmpeg:
       inputs:
-        - path: "rtsp://127.0.0.1:8554/doorbell_main?backchannel=0"
+        - path: rtsp://127.0.0.1:8554/doorbell
+          input_args: preset-rtsp-restream
           roles: [record]
         - path: rtsp://127.0.0.1:8554/doorbell_sub
+          input_args: preset-rtsp-restream
           roles: [detect]
+    live:
+      streams:
+        High: doorbell
+        Low: doorbell_sub
     detect:
+      enabled: true
       width: 640                  # 4:3 doorbell
       height: 480
       fps: 3                       # see note above
@@ -135,9 +158,6 @@ cameras:
     # only live area is the door approach. Any person left in-frame = at the door. Name that remaining
     # area `platform` (same deck as the corner cam) so "someone's at the house" is one cross-camera fact.
     # For real privacy over the neighbor's lot, use the Reolink camera-side privacy mask, not just this.
-    # motion:
-    #   mask:
-    #     - ...                                     # neighbor lot + everything past the platform edge
     # zones:
     #   platform:
     #     coordinates: ...                          # the 4m door approach (optional — mask alone works)
@@ -148,9 +168,8 @@ cameras:
 
 record:
   enabled: true
-  retain:
-    days: 7
-    mode: motion
+  motion:
+    days: 7                       # everything that moved, for a week
   alerts:
     retain:
       days: 30
@@ -163,7 +182,7 @@ snapshots:
   retain:
     default: 14
 
-# --- Enrichments: free, built into Frigate 0.16+, run locally — no Frigate+, no Coral ---
+# --- Enrichments: free, built into Frigate, run locally — no Frigate+, no Coral ---
 face_recognition:
   enabled: true
   model_size: small        # FaceNet on CPU (i5-8500T has AVX2). Bump to `large` (ArcFace on the iGPU)
@@ -178,4 +197,4 @@ birdseye:
   enabled: true
   mode: objects
 
-version: 0.16-0
+version: 0.18-0

@@ -19,6 +19,8 @@ ansible-playbook site.yml --tags cameras                  # apply
 ## Caveats (verify on YOUR firmware before trusting it)
 - Field names/values vary by model/firmware — run `--check` first and eyeball the preview.
 - **Codec (`vType`) changes are ignored where the model locks it** — the CX820 main is 4K H.265 only.
-- **GOP / I-frame interval is generally NOT exposed by the Reolink API.** For HKSV, the 4×fps
-  keyframe requirement is satisfied by Scrypted's transcode output, not the camera.
+- **GOP / I-frame interval is generally NOT exposed by the Reolink API.** Set it by hand in the
+  Reolink app or the camera's web page: **Interframe Space 1x** and **On, fluency first**, on both
+  cameras. Home Assistant passes the doorbell's stream to HomeKit Secure Video unconverted, and that
+  needs a keyframe at least every 4 seconds.
 - Untested against live hardware — treat the defaults as a starting point.
