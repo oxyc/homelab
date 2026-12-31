@@ -157,24 +157,25 @@
 # Installing a kernel nobody boots is not patching.
 #
 # A reboot is cheap here and now measured: 50 seconds, and every guest returns on boot.autostart.
-# 04:30 local is the quietest hour. unattended-upgrades reboots ONLY when reboot-required exists, so
-# this stays idle in every month without a kernel update.
+# 05:30 local is quiet and after the nightly exports (04:30 and 04:45, done by about 05:00). It was
+# 04:30 until 2026-12-31, which killed gondola's export on every reboot night. unattended-upgrades
+# reboots ONLY when reboot-required exists, so this stays idle in every month without a kernel update.
 #
 # Deliberately a separate file, not 50unattended-upgrades, which is the package's own conffile and
 # would prompt on upgrade. Reboot-WithUsers is explicit because this box is headless: a forgotten SSH
 # session must not be what postpones a security reboot indefinitely.
 #
-# Known lag: apt-daily-upgrade runs around 06:00, so the reboot it schedules lands at the NEXT 04:30,
-# roughly 22 hours later. A day, against the two weeks that prompted this. If that is ever too slow,
+# Known lag: apt-daily-upgrade runs around 06:00, so the reboot it schedules lands at the NEXT 05:30,
+# roughly 23 hours later. A day, against the two weeks that prompted this. If that is ever too slow,
 # move apt-daily-upgrade.timer earlier rather than making this reboot on sight.
-- name: Reboot automatically for updates that need it (04:30, only when one is pending)
+- name: Reboot automatically for updates that need it (05:30, only when one is pending)
   ansible.builtin.copy:
     dest: /etc/apt/apt.conf.d/52homelab-auto-reboot
     content: |
       // Managed by host_hardening. See the comment there for why this host reboots itself.
       Unattended-Upgrade::Automatic-Reboot "true";
       Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
-      Unattended-Upgrade::Automatic-Reboot-Time "04:30";
+      Unattended-Upgrade::Automatic-Reboot-Time "05:30";
     mode: "0644"
 
 # fail2ban intentionally omitted: SSH is not internet-exposed (Tailscale-only, no port-forward),
