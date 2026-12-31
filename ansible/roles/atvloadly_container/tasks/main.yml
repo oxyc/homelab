@@ -1,0 +1,44 @@
+# atvloadly in its own unprivileged Incus container, same shape as ha_container. It gets a DHCP address on
+# Main, the network the Apple TV is on: discovery is mDNS, which does not cross VLANs.
+# No `incus export` backup on purpose: its data is an Apple ID session and the TV pairing, and signing in
+# and pairing again is quicker (and safer) than keeping copies of the session.
+- name: Check if the atvloadly container exists
+  ansible.builtin.command: "incus list {{ atvloadly_ctname }} --format csv -c n"
+  register: app_exists         # the name create_container.yml below reads
+  changed_when: false
+  check_mode: false
+
+- name: Create the atvloadly container
+  ansible.builtin.import_role:
+    name: incus_app
+    tasks_from: create_container.yml
+  vars:
+    app:
+      name: "{{ atvloadly_ctname }}"
+      disk_gb: 10
+      limits: {cpu: 2, memory: 1024}
+      snapshot_schedule: ""                # a snapshot would keep old Apple ID sessions around
+
+# The page has no login, so it listens on the container's loopback and appears on the host's loopback.
+- name: Read the container's devices
+  ansible.builtin.command: "incus config device list {{ atvloadly_ctname }}"
+  register: atvloadly_devices
+  changed_when: false
+  check_mode: false
+  when: atvloadly_ctname in app_exists.stdout_lines
+
+- name: Put the web page on the host's loopback
+  ansible.builtin.command: >-
+    incus config device add {{ atvloadly_ctname }} ui proxy
+    listen=tcp:127.0.0.1:{{ atvloadly_ui_port }} connect=tcp:127.0.0.1:5533
+  when: "'ui' not in (atvloadly_devices.stdout_lines | default([]))"
+  changed_when: true
+
+- name: Sync the atvloadly sources into the container
+  ansible.builtin.command: "incus file push -r -q {{ atvloadly_src }} {{ atvloadly_ctname }}/root/"
+  changed_when: true
+
+- name: Provision podman + atvloadly inside the container
+  ansible.builtin.command: >-
+    incus exec {{ atvloadly_ctname }} -- bash /root/atvloadly/provision-atvloadly.sh
+  changed_when: true

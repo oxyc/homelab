@@ -1,0 +1,7 @@
+# atvloadly_container: keeps the free-signed Den app alive on the Apple TV (see atvloadly/README.md).
+# Opt-in: only provisioned when atvloadly_enabled: true.
+atvloadly_enabled: false
+
+atvloadly_ctname: atvloadly
+atvloadly_src: "{{ role_path }}/../../../atvloadly"   # repo atvloadly/ dir, synced into the container
+atvloadly_ui_port: 5533                               # on the host's loopback only

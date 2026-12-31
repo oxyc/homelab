@@ -12,6 +12,8 @@ Both are described in `incus_apps` (see `ansible/inventory.example.yml`); what r
 to each app's own repo.
 
 **Planned** (opt-in roles, not yet deployed on this box):
+- **atvloadly** — re-signs Den on the Apple TV before its free 7-day signature ends (see
+  [atvloadly/README.md](atvloadly/README.md))
 - **Frigate** — NVR + object detection (records native H.265, no transcode)
 - **Home Assistant** — HA Container + Mosquitto (podman, config-as-code — not a HAOS VM); notifications, and
   the bridge that puts the cameras in Apple Home
@@ -56,6 +58,7 @@ differs — a re-run with nothing to do reports `changed=0`.
 ansible/   # site.yml + roles: incus_host, host_hardening, tailscale, incus_app,
            #                    ha_container (future), camera_container (future), restic_backup, reolink_cameras
 homeassistant/  # HA-Container config-as-code (configuration.yaml + packages) + Quadlet units + provision-ha.sh
+atvloadly/ # config + Quadlet unit + provision-atvloadly.sh for the container that keeps Den signed on the Apple TV
 docker/    # podman Quadlet units (frigate + caddy, optional scrypted) + configs + provision-cameras.sh — the future camera container
 ```
 

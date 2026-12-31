@@ -1,0 +1,32 @@
+# atvloadly: re-signs and reinstalls Den on the Apple TV before its free 7-day signature runs out.
+# Host networking: the Incus container sits on the LAN bridge, which is how it reaches the TV. The TV is
+# discovered by this container's own avahi-daemon, over the two sockets mounted below.
+[Unit]
+Description=atvloadly (keeps Den signed on the Apple TV)
+After=avahi-daemon.service network-online.target
+Wants=avahi-daemon.service network-online.target
+
+[Container]
+# Pinned, with no AutoUpdate: it ships several releases a week, some breaking, and it holds an Apple ID
+# session. To update: read the release notes, change the tag AND the digest, run the play again.
+Image=docker.io/bitxeno/atvloadly:v0.10.0@sha256:4c721d8b2a99be25b63f1cf8bb314220993c1ad3cf023591fc739c0a30b16e20
+ContainerName=atvloadly
+Network=host
+# Upstream runs it like this; the signing engine needs syscalls the default profile blocks.
+SeccompProfile=unconfined
+Environment=CONFIG_FILE=/etc/atvloadly.yaml SERVICE_PORT=5533 TZ=America/Montevideo
+Volume=/opt/atvloadly/config.yaml:/etc/atvloadly.yaml:ro
+Volume=/opt/atvloadly/data:/data
+Volume=/run/dbus:/var/run/dbus
+Volume=/run/avahi-daemon:/var/run/avahi-daemon
+
+[Service]
+Restart=always
+RestartSec=10
+# The first start pulls the image (~125 MB).
+TimeoutStartSec=600
+# On stop it waits for a running install, so give that time to finish.
+TimeoutStopSec=120
+
+[Install]
+WantedBy=multi-user.target
