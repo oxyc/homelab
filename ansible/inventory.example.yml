@@ -101,6 +101,16 @@ all:
         # 915fa5a7, 216 KiB, and a restore of .env compared sha256-identical to the live file.
         # That is what demoted this export from "backup" to "rebuild aid" and keep: 7 to keep: 1.
 
+      - name: home-usage
+        # The start page with usage graphs. DHCP: nothing connects to it, it writes the page to ts_serve_folder.
+        # What runs inside comes from https://github.com/oxyc/home-usage (deploy/install.sh).
+        disk_gb: 4                     # a ceiling; it uses under 1 GB
+        limits: {cpu: 1, memory: 512}
+        snapshot_schedule: "@daily"
+        snapshot_expiry: "7d"
+        backup_schedule: "*-*-* 05:15:00"
+        backup_keep: 7                 # small, and the only backup of usage.db
+
     # Legacy single-app vars — still honoured when `incus_apps` is absent (one app only, so den goes
     # unmanaged). Kept so an old inventory.yml keeps working; delete once you migrate to the list.
     # app_name: gondola
