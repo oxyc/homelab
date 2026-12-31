@@ -25,8 +25,22 @@
     -c boot.host_shutdown_timeout=30
     -c security.protection.delete=true
     -c limits.cpu=1
-    -c limits.memory=256MiB
+    -c limits.memory={{ tunnel_connector_memory }}
   when: tunnel_connector_name not in tunnel_connector_exists.stdout_lines
+  changed_when: true
+
+- name: Read the connector's memory limit
+  ansible.builtin.command: "incus config get {{ tunnel_connector_name }} limits.memory"
+  register: tunnel_connector_memory_live
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Correct the connector's memory limit
+  ansible.builtin.command: "incus config set {{ tunnel_connector_name }} limits.memory {{ tunnel_connector_memory }}"
+  when:
+    - tunnel_connector_memory_live.rc == 0
+    - tunnel_connector_memory_live.stdout != tunnel_connector_memory
   changed_when: true
 
 # A fixed MAC gives the host bridge firewall an identity that cannot be confused with another guest.

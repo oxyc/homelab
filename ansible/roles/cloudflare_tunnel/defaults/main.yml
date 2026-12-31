@@ -17,6 +17,9 @@ tunnel_connector_prefix: 24
 tunnel_connector_gateway: ""
 tunnel_connector_bridge: "{{ incus_bridge }}"
 tunnel_connector_mac: "00:16:3e:cf:00:01"
+# cloudflared itself needs far less; the room is for apt. At 256MiB the first unattended-upgrades run was
+# OOM-killed halfway through (2026-12-31).
+tunnel_connector_memory: 512MiB
 tunnel_origins: []
 tunnel_health_url: ""
 

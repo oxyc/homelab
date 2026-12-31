@@ -1,0 +1,4 @@
+# Same schedule as the host (host_hardening): refresh the lists and install security updates daily.
+container_updates_periodic: |
+  APT::Periodic::Update-Package-Lists "1";
+  APT::Periodic::Unattended-Upgrade "1";
