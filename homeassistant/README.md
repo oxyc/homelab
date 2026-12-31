@@ -1,6 +1,7 @@
 # Home Assistant — config as code
 
-Version-controlled HA config. Scope: **the cameras (Reolink + Frigate), Apple Home, and Matter**. No Zigbee.
+Version-controlled HA config. Scope: **the cameras (Reolink + Frigate), Apple Home, Matter, and power and internet
+outages**. No Zigbee.
 Not deployed yet: nothing below has run on the real hardware.
 
 ## What's in here
@@ -8,6 +9,8 @@ Not deployed yet: nothing below has run on the real hardware.
 - `packages/cameras.yaml` — doorbell and person notifications.
 - `packages/monitoring.yaml` — self-monitoring → phone: backup dead-man's switch, a generic
   alert webhook (smartd + the host's systemd/restic alerts call it), and a single notify target.
+- `packages/utilities.yaml` — messages when more than 100 homes in the area lose power, and when the internet is
+  back after 5 minutes or more. Needs the two integrations from step 7.
 - `secrets.yaml.example` — copy to `secrets.yaml` (gitignored) and fill in; the provisioner needs it.
 - `quadlet/`, `mosquitto.conf`, `provision-ha.sh` — HA and Mosquitto as podman containers.
 
@@ -32,6 +35,10 @@ HA runs as a plain container, so it has no add-on store. Do these in order:
 6. **Matter** (water heater, leak sensors): they are in Apple Home already and can stay there. Bringing them
    into HA needs a separate [Matter server](https://github.com/matter-js/matterjs-server) container that
    can reach the IoT network.
+7. **UTE and Antel**: add [ha-ute-outages](https://github.com/oxyc/ha-ute-outages) (choose Punta Ballena) and
+   [ha-internet-outage-log](https://github.com/oxyc/ha-internet-outage-log) to HACS as custom repositories. Keep the
+   fibre modem on the UPS, or a power cut at home is logged as an internet outage. Add them with HA in English:
+   the entity names follow its language, and `packages/utilities.yaml` expects the English ones.
 
 Host alerts need no setup: `host_hardening` POSTs to `http://<ha-ip>:8123/api/webhook/homelab_alert`
 (SMART/temperature) and the restic timer to `.../homelab_backup_ok`.

@@ -1,0 +1,34 @@
+# Messages about UTE power cuts in the area and about the Antel line. The sensors come from two HACS
+# integrations, oxyc/ha-ute-outages and oxyc/ha-internet-outage-log (README.md, step 7).
+automation:
+  - alias: "UTE: power cut in the area"
+    id: ute_power_cut
+    trigger:
+      - platform: numeric_state
+        entity_id: sensor.ute_punta_ballena_homes_without_power
+        above: 100
+    condition:
+      # UTE's server can drop out during a storm, which would trigger this again each time it returns
+      - condition: template
+        value_template: >-
+          {{ this.attributes.last_triggered is none
+             or now() - this.attributes.last_triggered > timedelta(hours=3) }}
+    action:
+      - service: script.homelab_notify
+        data:
+          message: "UTE: {{ trigger.to_state.state }} homes without power in your area"
+
+  - alias: "Internet: back after an outage"
+    id: internet_outage_over
+    trigger:
+      - platform: state
+        entity_id: sensor.internet_last_outage
+        not_from: unavailable
+        not_to: [unavailable, unknown]
+    condition:
+      - condition: template
+        value_template: "{{ trigger.to_state.attributes.minutes >= 5 }}"
+    action:
+      - service: script.homelab_notify
+        data:
+          message: "Internet is back. It was down for {{ trigger.to_state.attributes.minutes }} minutes."

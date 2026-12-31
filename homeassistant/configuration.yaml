@@ -1,5 +1,5 @@
 # Home Assistant (Container) — config-as-code. This is the container's /config/configuration.yaml
-# (synced by provision-ha.sh). Automations/helpers live under packages/ (cameras.yaml, monitoring.yaml).
+# (synced by provision-ha.sh). Automations/helpers live under packages/ (cameras.yaml, monitoring.yaml, utilities.yaml).
 default_config:
 
 homeassistant:
