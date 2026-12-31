@@ -34,6 +34,8 @@
   ansible.builtin.command: "blkid -s UUID -o value {{ nvr_disk_device }}"
   register: nvr_blkid
   changed_when: false
+  check_mode: false   # read-only; skipped, a dry run would always report the mount below as changed
+  failed_when: nvr_blkid.rc != 0 and not ansible_check_mode   # a new disk has no UUID until it's formatted
 
 - name: Mount NVR disk (by UUID, nofail — a missing/renamed NVMe must not brick the boot)
   ansible.posix.mount:
