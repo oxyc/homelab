@@ -4,10 +4,13 @@
   args:
     creates: /usr/bin/tailscale
 
+# Not the module's default /etc/sysctl.conf: Debian 13 no longer reads it at boot, so forwarding was
+# off after the first reboot and the advertised route led nowhere.
 - name: Enable IP forwarding (only needed if advertising routes)
   ansible.posix.sysctl:
     name: "{{ item }}"
     value: "1"
+    sysctl_file: /etc/sysctl.d/99-tailscale.conf
     state: present
     reload: true
   loop:
