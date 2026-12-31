@@ -12,18 +12,36 @@ deliberately in no backup: after a rebuild, repeat steps 2 to 4.
 The Apple TV and this server must be on the same network (Main).
 
 1. **Install it.** Set `atvloadly_enabled: true` in `ansible/group_vars/all.yml`, then in `ansible/`:
-   `ansible-playbook site.yml --tags atvloadly`
+   `ansible-playbook site.yml --tags atvloadly`. If Ansible's workers crash on a Mac, put
+   `OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES` in front.
 2. **Open the page and sign in.** It has no login of its own, so it is only reachable through SSH:
    `ssh -L 5533:127.0.0.1:5533 root@pve`, then http://localhost:5533. Sign in with the Apple ID whose team
-   builds Den (`DEN_DEVELOPMENT_TEAM` in Den's `Signing.xcconfig`). Use a separate Apple ID for this, not your
-   everyday one: Apple does not support this kind of tool and sometimes locks accounts that use one.
-3. **Pair the TV.** On it, open *Settings › Remotes and Devices › Remote App and Devices* and leave that screen
-   open. Pick the TV on the page and type the code it shows.
+   builds Den for the TV (see below). Use a separate one, not your everyday Apple ID: Apple does not support this
+   kind of tool and sometimes locks accounts that use one.
+3. **Pair the TV.** Turn off any VPN on it, open *Settings › Remotes and Devices › Remote App and Devices* and
+   leave that screen open. Pick the TV on the page and type the code it shows.
 4. **Install Den.** Run `make tv-ipa` in the Den repo, choose `.build/Den.ipa` on the page, and set the custom
    bundle identifier to Den's own (`DEN_BUNDLE_IDENTIFIER`). Left empty, atvloadly adds the team id and you
    get a second, empty Den.
 5. **Check it.** One Den icon, still signed in. After the first refresh, the page shows a new date about seven
    days ahead.
+
+### A separate Apple ID for the TV
+
+Add it in Xcode (*Settings › Accounts*), then give the TV app its own lines in Den's `App/Config/Signing.xcconfig`:
+
+```
+DEN_DEVELOPMENT_TEAM[sdk=appletvos*] = <the new team>
+DEN_BUNDLE_IDENTIFIER[sdk=appletvos*] = com.example.den.tv
+```
+
+The bundle identifier has to be new, because an identifier belongs to one team. That makes it a new app on the TV,
+next to the old one: set it up, then delete the old one. The two icons look the same, so delete by identifier from
+the Mac: `xcrun devicectl device uninstall app --device <the TV> <the old identifier>`. The iPhone and iPad apps keep
+the account they have. On the first build macOS asks for your login password so it can use the new certificate;
+choose *Always Allow*.
+
+atvloadly can refresh iPhones and iPads too, but calls that unreliable: the device has to be unlocked at the time.
 
 ## Working on Den
 
