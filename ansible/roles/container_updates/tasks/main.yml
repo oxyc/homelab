@@ -1,0 +1,53 @@
+# Automatic Debian security updates inside every container.
+#
+# host_hardening only ever covered the host. The containers start from a bare images:debian/13, which
+# ships the apt timers but neither unattended-upgrades nor the APT::Periodic settings, so the timers ran
+# daily and did nothing: on 2026-12-31 den and gondola were ~80 packages behind (openssl, libc6, curl).
+#
+# It asks Incus which containers are running instead of reading a list, so a new container is covered
+# the next time any role that creates one runs. A stopped container is skipped until then.
+#
+# No reboot setting: containers have no kernel of their own, and a running service picks up new
+# libraries when the host's own kernel reboots restart it (see host_hardening).
+- name: List the running containers
+  ansible.builtin.command: incus list status=running type=container -f csv -c n
+  register: container_updates_running
+  changed_when: false
+  check_mode: false
+
+- name: Look for unattended-upgrades in each container
+  ansible.builtin.command: "incus exec {{ item }} -- dpkg-query -W -f=${db:Status-Status} unattended-upgrades"
+  loop: "{{ container_updates_running.stdout_lines }}"
+  register: container_updates_package
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Install unattended-upgrades where it is missing
+  ansible.builtin.command: >-
+    incus exec {{ item.item }} --env DEBIAN_FRONTEND=noninteractive --
+    sh -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends unattended-upgrades'
+  loop: "{{ container_updates_package.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: item.stdout != 'installed'
+  changed_when: true
+
+- name: Read each container's update schedule
+  ansible.builtin.command: "incus exec {{ item }} -- cat /etc/apt/apt.conf.d/20auto-upgrades"
+  loop: "{{ container_updates_running.stdout_lines }}"
+  register: container_updates_schedule
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Enable automatic security updates
+  ansible.builtin.command:
+    cmd: "incus exec {{ item.item }} -- tee /etc/apt/apt.conf.d/20auto-upgrades"
+    stdin: "{{ container_updates_periodic }}"
+    stdin_add_newline: false
+  loop: "{{ container_updates_schedule.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: item.stdout != container_updates_periodic | trim
+  changed_when: true

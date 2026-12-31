@@ -1,6 +1,7 @@
 # Top-level playbook. Run phases with tags:
 #   ansible-playbook site.yml --tags host        # Debian base + Incus + hardening
 #   ansible-playbook site.yml --tags app         # the podman-capable app container(s)
+#   ansible-playbook site.yml --tags updates     # automatic security updates inside every container
 #   ansible-playbook site.yml --tags backup
 #   ansible-playbook site.yml --tags ha          # FUTURE (ha_enabled): Home Assistant Container + Mosquitto
 #   ansible-playbook site.yml --tags cameras     # FUTURE (cameras_enabled): camera stack (podman + Quadlet)
@@ -56,6 +57,8 @@
     - role: camera_container   # FUTURE (cameras_enabled): camera stack (Frigate + Caddy) as an Incus container w/ gpu (podman + Quadlet)
       tags: [cameras]
       when: cameras_enabled | default(false)
+    - role: container_updates  # automatic security updates in every running container; after the roles that create them,
+      tags: [updates, app, tunnel, remote, atvloadly, ha, cameras]  # with their tags, so a new one is covered at once
     - role: restic_backup      # restic -> offsite systemd timer (HA backups) — part of the camera/HA stack
       tags: [backup]
       when: cameras_enabled | default(false)
