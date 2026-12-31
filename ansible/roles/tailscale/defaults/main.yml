@@ -21,3 +21,8 @@ ts_advertise_routes: ""      # e.g. "192.168.10.0/24" to also reach HA/Frigate v
 # A target WITH one keeps it, which is what den-remux expects. Getting this backwards 404s.
 ts_serve_port: 8443
 ts_serve_routes: []
+
+# A folder of static files at https://<tailnet name>/, on port 443 and so apart from the apps above. It has the
+# start page (https://github.com/oxyc/home-usage), which shows when nobody is home: keep it off public addresses.
+# Everything in the folder can be read by every device on the tailnet, so only copy the finished page there.
+ts_serve_folder: ""

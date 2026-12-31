@@ -111,3 +111,20 @@
       loop_control:
         label: "{{ item.path }} -> {{ item.target }}"
       changed_when: true
+
+# After the block above, because its reset drops this one too. Setting it again changes nothing.
+- name: Serve the start page on the tailnet
+  when: ts_serve_folder | length > 0
+  block:
+    - name: Create the start page's folder
+      ansible.builtin.file:
+        path: "{{ ts_serve_folder }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Serve the folder over HTTPS on the default port
+      ansible.builtin.command:
+        argv: [tailscale, serve, --bg, --yes, --https=443, "{{ ts_serve_folder }}"]
+      changed_when: false
