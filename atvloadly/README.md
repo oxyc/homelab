@@ -35,11 +35,20 @@ DEN_DEVELOPMENT_TEAM[sdk=appletvos*] = <the new team>
 DEN_BUNDLE_IDENTIFIER[sdk=appletvos*] = com.example.den.tv
 ```
 
-The bundle identifier has to be new, because an identifier belongs to one team. That makes it a new app on the TV,
-next to the old one: set it up, then delete the old one. The two icons look the same, so delete by identifier from
-the Mac: `xcrun devicectl device uninstall app --device <the TV> <the old identifier>`. The iPhone and iPad apps keep
-the account they have. On the first build macOS asks for your login password so it can use the new certificate;
-choose *Always Allow*.
+The bundle identifier has to be new, because an identifier belongs to one team. The iPhone and iPad apps keep the
+account they have. On the first build macOS asks for your login password so it can use the new certificate; choose
+*Always Allow*.
+
+To Den, a new identifier is a new device next to the old one. Set it up in this order:
+
+1. On the TV, join your library, then install the plugins under *Settings › Plugins › Waiting for your approval*.
+   Nothing streams until you do.
+2. Close Den and open it again, so that it registers for "play on TV" with the plugins in place.
+3. If the server wakes the TV, point its
+   [wake controller](https://github.com/oxyc/den/blob/main/deploy/README.md#apple-tv-wake-controller) at the new
+   identifier with `target`. It keeps opening the old one until you do.
+4. Delete the old app. The two icons look the same, so do it by identifier from the Mac:
+   `xcrun devicectl device uninstall app --device <the TV> <the old identifier>`.
 
 atvloadly can refresh iPhones and iPads too, but calls that unreliable: the device has to be unlocked at the time.
 
