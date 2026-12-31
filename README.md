@@ -2,13 +2,14 @@
 
 Single-host home server provisioned with Ansible. The host is **plain Debian 13 + [Incus](https://linuxcontainers.org/incus/)** (migrated off Proxmox VE — see `docs/decisions.md`; the tailnet name is still `pve` for historical reasons but there is no PVE control plane).
 
-**Running today** — two podman-capable Incus containers, each self-provisioned by its own repo:
+**Running today** — Incus containers, each self-provisioned by its own repo:
 - **gondola** — the grocery-tracker app (reached via its Cloudflare tunnel)
 - **den** — Stremio addons, plus **den-edge** (device log collector) and **den-remux** (video
   remuxing) (LAN, `192.168.x.193`, shares the iGPU)
+- **home-usage** — the start page, with graphs of electricity and internet use (tailnet only)
 
 Homelab owns only the container *shell* for these — sizing, snapshots, devices, host-level export.
-Both are described in `incus_apps` (see `ansible/inventory.example.yml`); what runs *inside* belongs
+All are described in `incus_apps` (see `ansible/inventory.example.yml`); what runs *inside* belongs
 to each app's own repo.
 
 **Planned** (opt-in roles, not yet deployed on this box):
@@ -52,8 +53,8 @@ export timer and its systemd units to be discovered by accident months later.
 There is no `serve set-raw`, so the role diffs the live config and only resets + re-adds when it
 differs — a re-run with nothing to do reports `changed=0`.
 
-`ts_serve_folder` puts a folder of static files at `https://<tailnet>/`. It holds the start page from
-[home-usage](https://github.com/oxyc/home-usage): `usage.html` copied there as `index.html`, and `icon.png`.
+`ts_serve_folder` puts a folder of static files at `https://<tailnet>/`. The `home-usage` container writes the start
+page there, and updates itself from [its own repo](https://github.com/oxyc/home-usage).
 
 ## Layout
 
