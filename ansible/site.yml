@@ -50,7 +50,7 @@
     - role: ha_container       # FUTURE (ha_enabled): Home Assistant Container + Mosquitto (podman + Quadlet) in an Incus container
       tags: [ha]
       when: ha_enabled | default(false)
-    - role: camera_container   # FUTURE (cameras_enabled): camera stack (Frigate/Scrypted/Caddy) as an Incus container w/ gpu (podman + Quadlet)
+    - role: camera_container   # FUTURE (cameras_enabled): camera stack (Frigate + Caddy) as an Incus container w/ gpu (podman + Quadlet)
       tags: [cameras]
       when: cameras_enabled | default(false)
     - role: restic_backup      # restic -> offsite systemd timer (HA backups) — part of the camera/HA stack

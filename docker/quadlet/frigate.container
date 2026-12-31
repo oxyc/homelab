@@ -1,7 +1,6 @@
 # Frigate NVR — 2 cameras. Records H.265 raw (copy, no transcode); detection + decode per config.yml.
-# iGPU (/dev/dri) is used for vaapi decode of the detect streams, and for OpenVINO detection IF
-# config.yml's detector is set to `openvino` (default there is `cpu` — see the detector note in
-# docs/decisions.md). Recordings go to /mnt/nvr (the Incus 'nvr' disk device, on the 2TB NVMe).
+# iGPU (/dev/dri) is used for vaapi decode of the detect streams and for OpenVINO detection.
+# Recordings go to /mnt/nvr (the Incus 'nvr' disk device, on the 2TB NVMe).
 [Unit]
 Description=Frigate NVR
 After=cameras-network.service
@@ -19,10 +18,11 @@ ShmSize=256m
 # continuous SSD write churn. tmpfs caps at 1G but only uses RAM for what's actually buffered (~16G total).
 Tmpfs=/tmp/cache:size=1000000000
 # Config + Frigate's own state (db, model cache) live on the host bind for easy backup; config.yml is
-# synced there by the provisioner. Recordings are the separate NVMe mount.
+# seeded there by the provisioner. Recordings are the separate NVMe mount.
 Volume=/opt/homelab/frigate:/config
 Volume=/mnt/nvr:/media/frigate
-PublishPort=5000:5000
+# 8971 asks for a login. Port 5000 is admin access without one, so it is never published.
+PublishPort=8971:8971
 PublishPort=8554:8554
 PublishPort=8555:8555/tcp
 PublishPort=8555:8555/udp

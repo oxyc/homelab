@@ -5,6 +5,12 @@ default_config:
 homeassistant:
   packages: !include_dir_named packages
 
+# https://ha.<domain> arrives through Caddy in the cameras container; without this HA answers it with 400.
+http:
+  use_x_forwarded_for: true
+  trusted_proxies:
+    - !secret caddy_ip
+
 # Recorder DB on the NVMe (high-endurance), NOT the SATA SSD — HA logs every state change, which is a
 # continuous SSD writer once you have entities. Excluding chatty entities keeps writes low (same
 # SSD-wear care as the rest of the box). Tune the excludes to your actual entities as you add them.

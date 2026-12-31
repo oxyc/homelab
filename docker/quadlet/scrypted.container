@@ -1,9 +1,9 @@
-# Scrypted — HomeKit / HKSV bridge. OFF by default: the provisioner only installs this unit when
-# COMPOSE_PROFILES includes `homekit` (the podman equivalent of the old compose `profiles: [homekit]`).
+# Scrypted — OFF by default: Home Assistant is the Apple Home bridge now (homeassistant/README.md).
+# Turn it on (COMPOSE_PROFILES includes `scrypted`) only for what HA cannot do: talking back to the
+# doorbell from Apple Home, or HomeKit Secure Video of the 4K H.265 camera.
 # Host networking is required for HomeKit/HKSV mDNS on the LAN (the Incus container is LAN-bridged).
-# iGPU is used for the HEVC->H.264 transcode Apple requires (only when serving the full-res stream).
 [Unit]
-Description=Scrypted (HomeKit / HKSV)
+Description=Scrypted (optional HomeKit extras)
 
 [Container]
 Image=ghcr.io/koush/scrypted:latest
@@ -20,7 +20,7 @@ Restart=unless-stopped
 # :latest but has NO HealthCmd here, so podman-auto-update can only roll back a hard START failure, not
 # a wedged-but-running update. Before relying on it, add a HealthCmd (e.g. curl -k https://127.0.0.1:10443)
 # once the in-image probe tool + port are confirmed, plus Notify=healthy. Low urgency: OFF by default
-# (homekit profile) and its state is declared disposable (re-pair on disaster).
+# (scrypted profile) and its state is declared disposable (re-pair on disaster).
 RestartSec=10
 TimeoutStopSec=15
 

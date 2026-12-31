@@ -13,9 +13,10 @@ to each app's own repo.
 
 **Planned** (opt-in roles, not yet deployed on this box):
 - **Frigate** — NVR + object detection (records native H.265, no transcode)
-- **Scrypted** — HomeKit live + HomeKit Secure Video
-- **Home Assistant** — HA Container + Mosquitto (podman, config-as-code — not a HAOS VM)
+- **Home Assistant** — HA Container + Mosquitto (podman, config-as-code — not a HAOS VM); notifications, and
+  the bridge that puts the cameras in Apple Home
 - **Caddy** — local HTTPS reverse proxy
+- **Scrypted** — off by default, for the two HomeKit things HA cannot do (see [HomeKit](#homekit))
 
 The camera stack runs as an **unprivileged Incus container with an Incus `gpu` device** (QuickSync passthrough), and Home Assistant as its own podman container — everything's a container, no VM. All secrets are externalized (env vars / `!secret` / Bitwarden), so this repo is public-safe.
 
@@ -23,8 +24,8 @@ The camera stack runs as an **unprivileged Incus container with an Incus `gpu` d
 
 The UHD 630 is attached to **den** today and will also be attached to the **cameras** container;
 Incus is happy to hand one Intel GPU to several containers. Expected load barely overlaps — Frigate
-decodes for detection (it records H.265 as-is), Scrypted transcodes only while someone is watching
-over HomeKit, and den-remux only copies streams unless hardware transcoding is turned on.
+decodes for detection (it records H.265 as-is), and den-remux only copies streams unless hardware
+transcoding is turned on.
 
 Be clear about what that "cameras win if it gets tight" rule is, though: **a statement of intent, not
 a control.** Incus has no GPU priority or share mechanism — `/dev/dri` access is first-come. The only
@@ -55,7 +56,7 @@ differs — a re-run with nothing to do reports `changed=0`.
 ansible/   # site.yml + roles: incus_host, host_hardening, tailscale, incus_app,
            #                    ha_container (future), camera_container (future), restic_backup, reolink_cameras
 homeassistant/  # HA-Container config-as-code (configuration.yaml + packages) + Quadlet units + provision-ha.sh
-docker/    # podman Quadlet units (frigate + caddy + scrypted, shared /dev/dri) + configs + provision-cameras.sh — the future camera container
+docker/    # podman Quadlet units (frigate + caddy, optional scrypted) + configs + provision-cameras.sh — the future camera container
 ```
 
 ## Configuration
@@ -70,6 +71,7 @@ won't deploy.
 | `docker/.env.example` | `docker/.env` | secrets + IPs — pull from your password manager: `bw get notes homelab-env > docker/.env` |
 | `ansible/group_vars/all.example.yml` | `ansible/group_vars/all.yml` | mostly defaults; set `ha_ip` to the HA container |
 | `ansible/inventory.example.yml` | `ansible/inventory.yml` | Debian host IP, container IP + gateway |
+| `homeassistant/secrets.yaml.example` | `homeassistant/secrets.yaml` | the cameras container's IP (only once `ha_enabled`) |
 | `tailscale/acl.hujson.example` | `tailscale/acl.hujson` | tailnet policy (`grants` + SSH); generic single-user, nothing to fill — paste into the console |
 | `cloudflare/access.example.json` | `cloudflare/access.json` | private-tunnel desired state: hostnames, Access, cache/rate rules (see `cloudflare/README.md`) |
 | `cloudflare/ingress.example.yml` | `cloudflare/ingress.yml` | cloudflared's routing table — which hostname reaches which LAN service |
@@ -78,7 +80,7 @@ won't deploy.
 - Secrets never live in the Ansible files — e.g. `ts_authkey` is an `env` lookup into `docker/.env`,
   so run `set -a; . docker/.env; set +a` before deploying. (Incus is managed over the local socket,
   so there's no PVE API password to export anymore.)
-- Optional values you aren't using yet (e.g. `TUNNEL_TOKEN`) — **comment them out**;
+- Optional values you aren't using yet (e.g. `HEALTHCHECK_URL`) — **comment them out**;
   `check-config` skips commented lines.
 - Validate anytime: **`make check-config`**.
 
@@ -97,7 +99,8 @@ Camera stack (podman + Quadlet, run inside the Incus `cameras` container — dep
 
 ```bash
 # on the box, inside the cameras container (or via the camera_container role):
-COMPOSE_PROFILES="homekit tunnel" docker/provision-cameras.sh   # omit profiles for frigate+caddy only
+docker/provision-cameras.sh                                # frigate + caddy
+COMPOSE_PROFILES="scrypted" docker/provision-cameras.sh    # and scrypted
 ```
 
 Common tasks via `make` (run `make help`): `validate`, `check`, `deploy`, `health`.
@@ -147,8 +150,8 @@ you don't have): `make hooks`. The same checks run in GitHub Actions on every pu
 
 ## Access
 
-Real IPs live only in `docker/.env` (`PROXMOX_IP` — legacy var name, now the Debian host — `HA_IP`,
-`SCRYPTED_HOST`) — the placeholders below stand in for them. `pve` is the Tailscale MagicDNS name (the
+Real IPs live only in `docker/.env` (`PROXMOX_IP` — legacy var name, now the Debian host — `HA_IP`) and
+`ansible/inventory.yml` (`docker_lxc_ip`, the cameras container) — the placeholders below stand in for them. `pve` is the Tailscale MagicDNS name (the
 host's `ts_hostname`), so it resolves from any device on the tailnet with no IP to remember.
 
 ### The three ways in to den
@@ -230,8 +233,10 @@ are configured:
 | Service | Direct | Via Caddy |
 |---------|--------|-----------|
 | Home Assistant | `http://<HA_IP>:8123` | `https://ha.<CADDY_LOCAL_DOMAIN>` |
-| Frigate | `http://<SCRYPTED_HOST>:5000` | `https://frigate.<CADDY_LOCAL_DOMAIN>` |
-| Scrypted (homekit profile) | `https://<SCRYPTED_HOST>:10443` | `https://scrypted.<CADDY_LOCAL_DOMAIN>` |
+| Frigate | `http://<docker_lxc_ip>:8971` | `https://frigate.<CADDY_LOCAL_DOMAIN>` |
+| Scrypted (scrypted profile) | `https://<docker_lxc_ip>:10443` | `https://scrypted.<CADDY_LOCAL_DOMAIN>` |
+
+Frigate asks for a login. It prints the first `admin` password in its log: `podman logs frigate`.
 
 ### Home Assistant on your phone
 
@@ -249,16 +254,15 @@ are configured:
 No-Tailscale alternatives: Nabu Casa Cloud (paid, one toggle) or a Cloudflare Tunnel + Access —
 but Tailscale is the zero-exposure option you already run.
 
-## HomeKit (off by default)
+## HomeKit
 
-Scrypted's Quadlet unit is **not installed** unless the `homekit` profile is set, so the live stack is
-Frigate + Caddy (+ the HA container). Test that first. The toggle is just the profile — no extra machinery:
+Home Assistant puts the cameras in Apple Home: the doorbell with its press and HomeKit Secure Video, the
+front yard as a live tile. The steps are in [`homeassistant/README.md`](homeassistant/README.md#apple-home).
 
-- **On the box:** `COMPOSE_PROFILES="homekit" docker/provision-cameras.sh` (installs the scrypted unit).
-- **Ansible:** set `compose_profiles: [homekit]` in `ansible/group_vars/all.yml`, then `make deploy`.
-
-That brings up Scrypted with iGPU access. The remaining work is the **manual** Scrypted UI
-setup + HomeKit pairing. The go2rtc restreams Scrypted consumes already exist in `frigate/config.yml`.
+Scrypted used to be the plan for this. It is now an optional extra for the two things HA cannot do: talking
+back to the doorbell from Apple Home, and HomeKit Secure Video of the 4K H.265 camera. To add it, set
+`compose_profiles: [scrypted]` in `ansible/group_vars/all.yml` and run `make deploy`; its own setup and
+pairing are manual.
 
 ## Notes
 
@@ -268,11 +272,11 @@ setup + HomeKit pairing. The go2rtc restreams Scrypted consumes already exist in
 - ext4 (not ZFS); 16GB RAM is enough for this stack.
 - The iGPU (QuickSync) is shared via an Incus `gpu` device (unprivileged) — cleaner than Proxmox's
   privileged-LXC `/dev/dri` share. Not camera-only: **den holds one today** and the future camera
-  container will share it across Frigate + Scrypted. See "The iGPU is shared" above for why nothing
+  container will share it. See "The iGPU is shared" above for why nothing
   here can enforce who wins, and why the device `gid` is looked up rather than pinned.
-- CX820 main is H.265 (recorded raw); only the HomeKit path transcodes, on the iGPU.
-- Doorbell is the **Reolink PoE Video Doorbell** (2K, 4:3) — keep its main H.264 if possible (HomeKit-friendly, no transcode).
-- Scrypted camera setup and HomeKit pairing are manual (not automated).
+- CX820 main is H.265 (recorded raw, never converted); Apple Home gets its low-res H.264 stream.
+- Doorbell is the **Reolink PoE Video Doorbell** (2K, 4:3) — keep its main H.264: Apple Home gets it unconverted.
+- The camera settings the Reolink API doesn't cover, and HomeKit pairing, are manual.
 - Remote access: **Tailscale** on the host (`--ssh`) — SSH from your phone, no ports/keys. (`ansible/roles/tailscale`)
-- Home Assistant config-as-code under `homeassistant/` (Matter + Frigate cameras; no Zigbee). Most of it is code; Matter pairing + add-on install stay in the UI.
-- Backups: the `restic_backup` role ships HA state → **Cloudflare R2** (S3-compatible); `incus export` → NVMe (local, the vzdump replacement). Each app container backs up its own data offsite from its own repo. Footage and Scrypted pairings are not backed up.
+- Home Assistant config-as-code under `homeassistant/` (cameras, Apple Home, Matter; no Zigbee). Adding the integrations and pairing stay in the UI.
+- Backups: the `restic_backup` role ships HA state → **Cloudflare R2** (S3-compatible); `incus export` → NVMe (local, the vzdump replacement). Each app container backs up its own data offsite from its own repo. Footage is not backed up.

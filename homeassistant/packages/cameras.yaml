@@ -1,6 +1,21 @@
-# Camera/doorbell automations as code (driven by Frigate's MQTT events).
-# Frigate publishes frigate/events; this notifies on a person/package at the door.
+# Camera/doorbell automations as code. A press comes from the Reolink integration; people come from
+# Frigate, which publishes frigate/events over MQTT.
 automation:
+  - alias: "Doorbell - pressed"
+    id: doorbell_pressed_notify
+    trigger:
+      - platform: state
+        entity_id: binary_sensor.doorbell_visitor
+        to: "on"
+    action:
+      - service: notify.notify
+        data:
+          title: "Doorbell"
+          message: "Someone rang the doorbell"
+          data:
+            image: /api/camera_proxy/camera.doorbell_fluent
+    mode: single
+
   - alias: "Doorbell - person at the door"
     id: doorbell_person_notify
     trigger:

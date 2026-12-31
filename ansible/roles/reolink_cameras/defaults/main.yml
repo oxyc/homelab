@@ -8,13 +8,13 @@ reolink_ntp: pool.ntp.org
 # Per-camera overrides merged onto the camera's current config (only set what you want).
 # NOTE: verify field names against your firmware; codec change (vType) may be ignored if
 # the model locks it (CX820 main is 4K H.265 only). GOP/I-frame interval is generally NOT
-# exposed by the Reolink API — for HKSV it's handled by Scrypted's transcode output instead.
+# exposed by the Reolink API — set "Interframe Space 1x" by hand (see README.md).
 reolink_cameras:
-  - name: front
+  - name: front_yard
     host: "{{ lookup('ansible.builtin.env', 'FRIGATE_CX820_IP') }}"
     main: {frameRate: 15}          # 4K H.265 locked; just tune fps/bitrate
     sub: {frameRate: 7}
   - name: doorbell
     host: "{{ lookup('ansible.builtin.env', 'FRIGATE_DOORBELL_IP') }}"
-    main: {vType: h264, frameRate: 20}   # prefer H.264 so HomeKit needs no transcode
+    main: {vType: h264, frameRate: 20}   # Apple Home gets this stream as is, so H.264
     sub: {frameRate: 7}

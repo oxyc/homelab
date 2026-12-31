@@ -21,7 +21,7 @@ mkdir -p "$APP"/config/packages "$APP"/mosquitto/data /mnt/nvr/ha
 cp -f "$SRC/packages/"*.yaml "$APP/config/packages/" 2>/dev/null || true
 if [ ! -f "$APP/config/secrets.yaml" ]; then
   if [ -f "$SRC/secrets.yaml" ]; then install -m 0600 "$SRC/secrets.yaml" "$APP/config/secrets.yaml"
-  else log "WARN: no secrets.yaml — copy homeassistant/secrets.yaml (from the Bitwarden note) into $APP/config/"; fi
+  else log "ERROR: no secrets.yaml, and configuration.yaml needs it. Copy homeassistant/secrets.yaml.example to homeassistant/secrets.yaml, fill it in, deploy again"; exit 1; fi
 fi
 install -m 0644 "$SRC/mosquitto.conf" "$APP/mosquitto/mosquitto.conf"
 
