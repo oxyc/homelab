@@ -1,0 +1,11 @@
+# atvloadly server config, mounted read-only (CONFIG_FILE in quadlet/atvloadly.container).
+# It has no login and holds a signed-in Apple ID, so it listens on loopback only. Reach it with the SSH
+# tunnel in README.md.
+server:
+  work_dir: /data
+  listen_addr: 127.0.0.1
+  check_origin: true
+log:
+  log_file: /data/app.log
+mcp:
+  enabled: false

@@ -47,6 +47,9 @@
     - role: cloudflare_tunnel  # OPT-IN: mixed-policy homelab tunnel (public Den + Access-protected services)
       tags: [tunnel, remote]   # Runs in a dedicated Incus connector so its trusted-proxy source is unique.
       when: tunnel_enabled | default(false)
+    - role: atvloadly_container  # OPT-IN (atvloadly_enabled): re-signs Den on the Apple TV (atvloadly/README.md)
+      tags: [atvloadly]
+      when: atvloadly_enabled | default(false)
     - role: ha_container       # FUTURE (ha_enabled): Home Assistant Container + Mosquitto (podman + Quadlet) in an Incus container
       tags: [ha]
       when: ha_enabled | default(false)
