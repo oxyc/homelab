@@ -78,8 +78,8 @@ def known(store, day):
 here = set(ask("SELECT store_id, external_id FROM sku_location_presence WHERE location_id = ? AND last_day IS NULL", area))
 stock = defaultdict(list)
 newest = {}
-for store, external, day, kind, name, brand, pack, unit, sold in ask("""
-    SELECT o.store_id, o.external_id, substr(o.scraped_at, 1, 10), m.canonical_id, k.name_raw, coalesce(k.display_brand, k.brand), k.pack_size_g, k.base_unit, o.unit
+for store, external, day, kind, name, brand, pack, unit in ask("""
+    SELECT o.store_id, o.external_id, substr(o.scraped_at, 1, 10), m.canonical_id, k.name_raw, coalesce(k.display_brand, k.brand), k.pack_size_g, k.base_unit
     FROM observations o JOIN skus k ON k.store_id = o.store_id AND k.external_id = o.external_id JOIN product_matches m ON m.observation_id = o.id
     WHERE o.scraped_at >= ? AND o.price_uyu > 0 ORDER BY o.scraped_at""", ago(1)):
     if store not in shops or not known(store, day) or (shops[store]["regional"] and not is_default and (store, external) not in here):
@@ -88,9 +88,6 @@ for store, external, day, kind, name, brand, pack, unit, sold in ask("""
         newest[store] = day
         for key in [key for key in stock if key[0] == store]:
             del stock[key]
-    # What is sold by weight in pieces of more than a kilo has a price per kilo already, and it was divided once more
-    if sold == "kg" and (pack or 0) > 1000:
-        continue
     brand = "" if not brand or brand == "-" else brand.upper()
     stock[store, kind].append({"id": external, "name": name, "brand": brand, "pack": pack, "unit": unit, "words": words(name) - words(brand)})
 
