@@ -11,6 +11,25 @@ receipts=$(incus exec gondola -T -- runuser -u deploy -- timeout 60 python3 - <<
 import json
 import sqlite3
 
+# Gondola's categories by what they are for. The rest of a family is in FAMILIES.
+GROUPS = {
+    "snacks and sweets": "bakery-sweet candy chocolate cookies crackers desserts dulce-de-leche ice-cream nuts snacks",
+    "coffee and tea": "chocolate-drink-mix coffee tea",
+    "beer, wine and spirits": "beer cider spirits wine",
+    "ready meals": "bakery-prepared bakery-savory frozen-burgers frozen-nuggets frozen-potatoes frozen-sides instant-potatoes soup",
+    "meat and fish": "canned-meat fish frozen-chicken pate seafood",
+    "fruit and vegetables": "frozen-veg",
+    "baby": "baby-food bebe",
+    "pets": "pet-food",
+}
+GROUPS = {category: group for group, categories in GROUPS.items() for category in categories.split()}
+FAMILIES = {
+    "fresh": "meat and fish", "produce": "fruit and vegetables", "dairy": "dairy and eggs", "bakery": "bread", "pantry": "cooking basics",
+    "drinks": "soft drinks and water", "frozen": "frozen", "prepared": "ready meals", "cleaning": "household", "personal-care": "household",
+}
+# These have no family
+PRODUCTS = {"cigarrillo": "cigarettes", "envase": "bottle deposits"}
+
 db = sqlite3.connect("file:/opt/grocery-tracker/data/prices.db?mode=ro", uri=True, timeout=30)
 receipts = {
     number: {"day": day[:10], "pesos": pesos, "lines": []}
@@ -18,14 +37,13 @@ receipts = {
         "SELECT id, purchased_at, total_uyu FROM receipts WHERE user_id = 1 ORDER BY purchased_at, id"
     )
 }
-# Groups like spendBreakdown in Gondola's src/receipts/service.ts
-for number, group, name, pesos in db.execute("""
-    SELECT l.receipt_id,
-           CASE WHEN p.id IS NULL AND (l.name_raw LIKE 'Cargos sin detalle%' OR l.name_raw LIKE 'env_o%') THEN 'fees' ELSE p.family END,
-           coalesce(p.name, l.name_raw), l.price_uyu
+for number, fees, slug, family, category, name, pesos in db.execute("""
+    SELECT l.receipt_id, p.id IS NULL AND (l.name_raw LIKE 'Cargos sin detalle%' OR l.name_raw LIKE 'env_o%'),
+           p.slug, p.family, p.category, coalesce(p.name, l.name_raw), l.price_uyu
     FROM receipt_lines l JOIN receipts r ON r.id = l.receipt_id LEFT JOIN canonical_products p ON p.id = l.canonical_id
     WHERE r.user_id = 1 ORDER BY l.id
 """):
+    group = "fees" if fees else PRODUCTS.get(slug) or GROUPS.get(category) or FAMILIES.get(family)
     receipts[number]["lines"].append([group, name, pesos])
 for receipt in receipts.values():
     if receipt["pesos"] is None:
