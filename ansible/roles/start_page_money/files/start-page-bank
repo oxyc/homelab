@@ -26,9 +26,9 @@ KEY = next(Path(os.environ.get("BANK_KEY_DIR", "/etc/start-page-money/bank")).gl
 FOLDER = Path(os.environ.get("BANK_DATA", "/var/lib/start-page-money"))
 STATE, SESSION, SAVED = (FOLDER / name for name in ("bank-state", "bank-session.json", "bank.json"))
 START = "2026-01-01"
-# Transfers and money that comes in aren't spending, and nobody needs them on the page. Exchanges aren't spending either,
-# but their rate is what the salary becomes in dollars.
-SPENDING = ("CARD_PAYMENT", "CARD_REFUND", "ATM", "CHARGE", "FEE", "REWARD", "EXCHANGE")
+# Exchanges, money that comes in and transfers aren't spending, but they are the salary's way: its rate in dollars, and
+# when it came and went on.
+SPENDING = ("CARD_PAYMENT", "CARD_REFUND", "ATM", "CHARGE", "FEE", "REWARD", "EXCHANGE", "TOPUP", "TRANSFER")
 
 
 def encode(data):
@@ -85,7 +85,8 @@ def approve(address):
 
 
 def movements(account, first):
-    """Yield an account's booked purchases and fees from a day on. Money back is negative."""
+    """Yield an account's booked purchases, fees and the money that came in or went on from a day on. Money that came
+    in is negative."""
     key = None
     while True:
         # "longest" gives what the bank has if that is less than what is asked for
@@ -120,7 +121,7 @@ def update(first):
         "bank": session["aspsp"]["name"], "day": date.today().isoformat(), "until": session["access"]["valid_until"][:10],
         "balances": balances, "lines": sorted(lines.values(), key=lambda l: l["day"]),
     })
-    print(f"{len(lines)} purchases and fees, approved until {session['access']['valid_until'][:10]}")
+    print(f"{len(lines)} lines, approved until {session['access']['valid_until'][:10]}")
 
 
 if sys.argv[1:2] == ["--link"]:
