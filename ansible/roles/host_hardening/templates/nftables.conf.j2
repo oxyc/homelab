@@ -14,6 +14,11 @@ table inet host_lockdown {
     iif "lo" accept
     ct state established,related accept
 
+{% if ha_enabled | default(false) %}
+    # The UPS's status: only for Home Assistant. Before the rules below, which would let the whole LAN in.
+    tcp dport 3493 ip saddr != {{ ha_ip }} drop
+
+{% endif %}
     # Trusted admin sources — full access. `tailscale0` is always allowed so a
     # bad rule (or the Punta Ballena move) can never lock you out.
     iifname "tailscale0" accept

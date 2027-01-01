@@ -33,15 +33,15 @@
     - Restart nut-server
     - Restart nut-monitor
 
-- name: Configure upsd to listen on loopback only
+- name: Configure where upsd listens
   ansible.builtin.copy:
     dest: /etc/nut/upsd.conf
     mode: "0640"
     group: nut
     content: |
-      # Managed by Ansible (ups role). Loopback only — the local upsmon is the sole client; nothing on
-      # the LAN can reach upsd.
-      LISTEN 127.0.0.1 3493
+      # Managed by Ansible (ups role). Home Assistant reads the UPS from its own container. Reading needs no
+      # login, so the host's firewall keeps everyone else out (host_hardening, nftables.conf.j2).
+      LISTEN {{ '0.0.0.0' if ha_enabled | default(false) else '127.0.0.1' }} 3493
   notify: Restart nut-server
 
 - name: Configure the upsd monitor user (upsd.users)

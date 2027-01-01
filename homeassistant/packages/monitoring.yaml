@@ -49,12 +49,12 @@ automation:
         data:
           message: "{{ trigger.json.message | default('Homelab alert') }}"
 
-  # dead-man's switch: nag if no successful backup in >26h
+  # dead-man's switch: nag once a day if no successful backup in >26h
   - alias: "Homelab: backup overdue"
     id: homelab_backup_overdue
     trigger:
-      - platform: time_pattern
-        hours: "/1"
+      - platform: time
+        at: "09:00:00"
     condition:
       - condition: template
         value_template: >

@@ -26,13 +26,21 @@ automation:
         value_template: >-
           {{ trigger.payload_json['after']['camera'] == 'doorbell'
              and trigger.payload_json['type'] == 'new'
-             and trigger.payload_json['after']['label'] in ['person', 'package'] }}
+             and trigger.payload_json['after']['label'] == 'person' }}
+      # Not each time one of us walks past: only when nobody is home, or at night
+      - condition: or
+        conditions:
+          - condition: state
+            entity_id: zone.home
+            state: "0"
+          - condition: time
+            after: "23:00:00"
+            before: "07:00:00"
     action:
       - service: notify.notify
         data:
           title: "Front door"
-          message: >-
-            {{ trigger.payload_json['after']['label'] | capitalize }} detected at the door
+          message: "Person detected at the door"
           data:
             # Relative path → the mobile app resolves it against its own HA URL.
             # Requires the Frigate HA integration (provides /api/frigate/...).
