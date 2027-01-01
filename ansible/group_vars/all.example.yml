@@ -10,6 +10,9 @@ app_enabled: false
 # Needs a few manual steps after the play (Apple ID sign-in, TV pairing): see atvloadly/README.md.
 atvloadly_enabled: false
 
+# Every hour, gives the start page (home-usage) the receipts that are saved in gondola.
+start_page_groceries_enabled: false
+
 # --- FUTURE: camera stack + Home Assistant (not deployed on this box yet) ---
 # The camera stack (Frigate + Caddy) runs as an UNPRIVILEGED Incus container with an Incus `gpu`
 # device (renderD128), and Home Assistant + Mosquitto in a container of their own. Both are opt-in

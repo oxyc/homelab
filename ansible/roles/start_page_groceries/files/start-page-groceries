@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Gives the start page (home-usage) what was spent on groceries, from the receipts in Gondola. The page is built again
+# every hour and takes it along. The format is described in home-usage's README.
+#
+# It runs on the host because neither container can reach the other's files, and so neither needs a login to the other.
+set -euo pipefail
+
+# Read the database where it is: it is bigger than the free space. As Gondola's own user, because SQLite may create
+# files next to it, and Gondola can't write to the database any more if those belong to root.
+receipts=$(incus exec gondola -T -- runuser -u deploy -- timeout 60 python3 - <<'PYTHON'
+import json
+import sqlite3
+
+db = sqlite3.connect("file:/opt/grocery-tracker/data/prices.db?mode=ro", uri=True, timeout=30)
+receipts = {
+    number: {"day": day[:10], "pesos": pesos, "lines": []}
+    for number, day, pesos in db.execute(
+        "SELECT id, purchased_at, total_uyu FROM receipts WHERE user_id = 1 ORDER BY purchased_at, id"
+    )
+}
+# Groups like spendBreakdown in Gondola's src/receipts/service.ts
+for number, group, name, pesos in db.execute("""
+    SELECT l.receipt_id,
+           CASE WHEN p.id IS NULL AND (l.name_raw LIKE 'Cargos sin detalle%' OR l.name_raw LIKE 'env_o%') THEN 'fees' ELSE p.family END,
+           coalesce(p.name, l.name_raw), l.price_uyu
+    FROM receipt_lines l JOIN receipts r ON r.id = l.receipt_id LEFT JOIN canonical_products p ON p.id = l.canonical_id
+    WHERE r.user_id = 1 ORDER BY l.id
+"""):
+    receipts[number]["lines"].append([group, name, pesos])
+for receipt in receipts.values():
+    if receipt["pesos"] is None:
+        receipt["pesos"] = sum(line[2] for line in receipt["lines"])
+print(json.dumps(list(receipts.values())))
+PYTHON
+)
+incus exec home-usage --cwd /var/lib/home-usage -T -- runuser -u usage -- \
+  sh -c 'umask 027; cat >groceries.new && mv groceries.new groceries.json' <<<"$receipts"
