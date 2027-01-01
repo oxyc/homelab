@@ -48,6 +48,9 @@
     - role: start_page_groceries  # OPT-IN (start_page_groceries_enabled): receipts from gondola on the start page
       tags: [app, groceries]
       when: start_page_groceries_enabled | default(false)
+    - role: start_page_money   # OPT-IN (start_page_money_enabled): card spending from a private R2 bucket on the start page
+      tags: [app, money]
+      when: start_page_money_enabled | default(false)
     - role: cloudflare_tunnel  # OPT-IN: mixed-policy homelab tunnel (public Den + Access-protected services)
       tags: [tunnel, remote]   # Runs in a dedicated Incus connector so its trusted-proxy source is unique.
       when: tunnel_enabled | default(false)
