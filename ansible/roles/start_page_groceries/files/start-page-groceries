@@ -53,3 +53,10 @@ PYTHON
 )
 incus exec home-usage --cwd /var/lib/home-usage -T -- runuser -u usage -- \
   sh -c 'umask 027; cat >groceries.new && mv groceries.new groceries.json' <<<"$receipts"
+
+# What the same groceries cost in another location, if Gondola's nightly run worked that out
+elsewhere=$(incus exec gondola -T -- runuser -u deploy -- cat /opt/grocery-tracker/data/receipts-elsewhere.json 2>/dev/null || true)
+if [[ -n $elsewhere ]]; then
+  incus exec home-usage --cwd /var/lib/home-usage -T -- runuser -u usage -- \
+    sh -c 'umask 027; cat >elsewhere.new && mv elsewhere.new elsewhere.json' <<<"$elsewhere"
+fi
