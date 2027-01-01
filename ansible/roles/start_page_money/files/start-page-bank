@@ -26,8 +26,9 @@ KEY = next(Path(os.environ.get("BANK_KEY_DIR", "/etc/start-page-money/bank")).gl
 FOLDER = Path(os.environ.get("BANK_DATA", "/var/lib/start-page-money"))
 STATE, SESSION, SAVED = (FOLDER / name for name in ("bank-state", "bank-session.json", "bank.json"))
 START = "2026-01-01"
-# Transfers, exchanges and money that comes in aren't spending, and nobody needs them on the page
-SPENDING = ("CARD_PAYMENT", "CARD_REFUND", "ATM", "CHARGE", "FEE", "REWARD")
+# Transfers and money that comes in aren't spending, and nobody needs them on the page. Exchanges aren't spending either,
+# but their rate is what the salary becomes in dollars.
+SPENDING = ("CARD_PAYMENT", "CARD_REFUND", "ATM", "CHARGE", "FEE", "REWARD", "EXCHANGE")
 
 
 def encode(data):
