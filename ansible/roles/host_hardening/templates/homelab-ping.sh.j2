@@ -1,0 +1,37 @@
+#!/bin/sh
+# Tell healthchecks.io that all is well, or what is wrong. It alerts once, and shows the problem until it is fixed.
+
+# What an app says about itself: any output, or a failing command, is a problem
+check() {
+  out=$(timeout 60 incus exec "$1" -T -- sh -c "$2" </dev/null 2>/dev/null) || out=${out:-"the check failed, or it isn't running"}
+  [ -z "$out" ] || echo "$1: $out"
+}
+exported() {
+  [ -n "$(find {{ nvr_mount }}/backups -name "$1-*.tar.zst" -mmin -2160)" ] || echo "$1: no local backup for 36 hours"
+}
+
+problems=$(
+{% for app in incus_apps | default([]) %}
+{% if app.health_check is defined %}
+  check {{ app.name }} {{ app.health_check | trim | quote }}
+{% endif %}
+{% if app.backup | default(true) %}
+  exported {{ app.name }}
+{% endif %}
+{% endfor %}
+  :
+)
+
+# Only report what the previous run saw too: a container that is just restarting is no problem
+seen=/run/homelab-ping.problem
+if [ -z "$problems" ]; then
+  rm -f "$seen"
+elif [ -e "$seen" ]; then
+  echo "$problems"
+  exec curl -fsS -m10 --retry 3 --data-binary "$problems" "$HEALTHCHECK_URL/fail"
+else
+  echo "$problems"
+  touch "$seen"
+fi
+# --retry 3: ride out a transient blip so one dropped ping doesn't read as "down".
+exec curl -fsS -m10 --retry 3 "$HEALTHCHECK_URL"

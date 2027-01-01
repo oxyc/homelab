@@ -49,6 +49,11 @@ all:
         # The rest (Anthropic, Resend, MercadoLibre, Cloudflare, R2) is re-issuable from the provider.
         # Fixed in gondola's own repo (deploy/provision-host.sh). Verified 2026-09-11: snapshot
         # 5a3f7b10 covers both paths, and a restore of .env compared sha256-identical to the live file.
+        #
+        # restic's own cache has a file per snapshot, so this needs no credentials.
+        health_check: >-
+          find /var/cache/restic -path '*/snapshots/*' -type f -mmin -2160 | grep -q . ||
+          echo "no offsite backup for 36 hours"
 
       - name: den
         ip: 192.168.x.193              # clients target a fixed LAN IP (tailscale serve proxies to it)
@@ -68,6 +73,10 @@ all:
                                        # render gid (991) is not the host's (993) and would break
                                        # silently on a new base image.
         backup_schedule: "*-*-* 04:45:00"   # as the live timer is set (gondola runs at 04:30)
+        # den's own watchdog runs every five minutes, and also watches den's offsite backup
+        health_check: >-
+          python3 -c 'import json, time; s = json.load(open("/var/lib/den-watchdog/state.json"));
+          print(", ".join(s["issues"]) or "its watchdog stopped" * (time.time() - s["last_run"] > 3600), end="")'
         backup_keep: 1
         # keep 1, not 7, and it is a REBUILD AID rather than a backup — the distinction is the point.
         #
