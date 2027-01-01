@@ -301,6 +301,9 @@
 # stop and healthchecks.io alerts YOU. This is the only monitor that survives the box being
 # fully down — every other alert here is sent *by* the box. URL kept in a 0600 file so it's
 # never in a world-readable unit (anyone with it could mask an outage by pinging).
+#
+# The ping also says what is wrong with the apps (`health_check` in incus_apps) and their local
+# exports. gondola's offsite backup once stopped for a week, and only its own log knew.
 - name: Deploy the healthcheck ping URL (0600)
   ansible.builtin.copy:
     dest: /etc/homelab-healthcheck.env
@@ -309,6 +312,13 @@
   no_log: true   # the URL is a secret (pinging it can mask an outage)
   when: lookup('ansible.builtin.env', 'HEALTHCHECK_URL') | length > 0
 
+- name: Install the script that checks the apps and pings
+  ansible.builtin.template:
+    src: homelab-ping.sh.j2
+    dest: /usr/local/bin/homelab-ping
+    mode: "0755"
+
+# The units don't need HEALTHCHECK_URL at deploy time: without the file above they are skipped.
 - name: Install the healthcheck ping service + timer
   ansible.builtin.copy:
     dest: "/etc/systemd/system/{{ item.name }}"
@@ -317,11 +327,12 @@
   loop:
     - name: healthcheck-ping.service
       content: |
+        [Unit]
+        ConditionPathExists=/etc/homelab-healthcheck.env
         [Service]
         Type=oneshot
         EnvironmentFile=/etc/homelab-healthcheck.env
-        # --retry 3: ride out a transient blip so one dropped ping doesn't read as "down".
-        ExecStart=/usr/bin/curl -fsS -m10 --retry 3 ${HEALTHCHECK_URL}
+        ExecStart=/usr/local/bin/homelab-ping
     - name: healthcheck-ping.timer
       content: |
         [Timer]
@@ -335,7 +346,6 @@
         RandomizedDelaySec=120
         [Install]
         WantedBy=timers.target
-  when: lookup('ansible.builtin.env', 'HEALTHCHECK_URL') | length > 0
 
 - name: Enable the healthcheck ping timer + send one ping now
   ansible.builtin.systemd:
@@ -346,7 +356,6 @@
   loop:
     - healthcheck-ping.timer
     - healthcheck-ping.service   # oneshot → fires an immediate ping so the check goes green
-  when: lookup('ansible.builtin.env', 'HEALTHCHECK_URL') | length > 0
 
 # Generic OnFailure= target, instanced by the failing unit's name (`OnFailure=backup-failed@%n.service`).
 # The liveness ping above proves the BOX is up; it says nothing about whether its backups still run.

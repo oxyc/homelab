@@ -27,6 +27,8 @@ molecule_test: false
 #                        from the render group INSIDE that container, never hardcoded here.
 #   backup               host-level `incus export` timer. Defaults to true.
 #   backup_schedule / backup_keep   per-app overrides of the two defaults below.
+#   health_check         command run inside the container every half hour by the host's healthcheck
+#                        ping. Any output is reported as the problem, so print names, never log lines.
 #
 # WHY `limits` IS OPT-IN, AND OMISSION MEANS "LEAVE IT ALONE":
 # This role used to be create-only — every task was gated on "container does not exist" — so it could
