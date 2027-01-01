@@ -4,6 +4,9 @@
 MONITOR ups@localhost 1 upsmon {{ ups_monitor_password }} primary
 MINSUPPLIES 1
 SHUTDOWNCMD "{{ ups_shutdown_cmd }}"
+# With this file the last step of a low-battery shutdown tells the UPS to switch its outlets off until the
+# power is back. Otherwise the server stays off if the power returns before the battery is empty.
+POWERDOWNFLAG /etc/killpower
 POLLFREQ 5
 POLLFREQALERT 5
 HOSTSYNC 15

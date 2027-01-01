@@ -1,6 +1,68 @@
-# Messages about UTE power cuts in the area and about the Antel line. The sensors come from two HACS
-# integrations, oxyc/ha-ute-outages and oxyc/ha-internet-outage-log (README.md, step 7).
+# Messages about power cuts, at home and in the area, and about the Antel line. The sensors come from the UPS
+# (README.md, step 8) and from two integrations, oxyc/ha-ute-outages and oxyc/ha-internet-outage-log (step 7).
+
+input_boolean:
+  # Remembers a power cut while the server is off
+  power_out:
+    name: Power is out at home
+
 automation:
+  - alias: "Power: out at home"
+    id: power_out_at_home
+    trigger:
+      - platform: template
+        value_template: "{{ 'OB' in states('sensor.ups_status_data').split() }}"
+        for: "00:00:30"                # the UPS also runs on its battery for a few seconds to test it
+    condition:
+      - condition: state
+        entity_id: input_boolean.power_out
+        state: "off"
+    action:
+      - service: input_boolean.turn_on
+        target: {entity_id: input_boolean.power_out}
+      - service: script.homelab_notify
+        data:
+          message: >-
+            No power at home. The server and the internet run on the UPS
+            {%- if is_number(states('sensor.ups_battery_charge')) %}, battery {{ states('sensor.ups_battery_charge') | int }}%{% endif %}.
+
+  - alias: "Power: UPS nearly empty"
+    id: power_ups_nearly_empty
+    trigger:
+      - platform: numeric_state
+        entity_id: sensor.ups_battery_charge
+        below: 30
+    condition:
+      - condition: state
+        entity_id: input_boolean.power_out
+        state: "on"
+    action:
+      - service: script.homelab_notify
+        data:
+          message: >-
+            The UPS is down to {{ states('sensor.ups_battery_charge') | int }}%. The server will shut down soon, and no
+            messages come until the power is back.
+
+  - alias: "Power: back at home"
+    id: power_back_at_home
+    trigger:
+      - platform: template
+        value_template: "{{ 'OL' in states('sensor.ups_status_data').split() }}"
+        for: "00:05:00"                # by then the internet is back too, so the message gets out
+    condition:
+      - condition: state
+        entity_id: input_boolean.power_out
+        state: "on"
+    action:
+      - service: input_boolean.turn_off
+        target: {entity_id: input_boolean.power_out}
+      - service: script.homelab_notify
+        data:
+          message: >-
+            {%- set since = state_attr('automation.power_out_at_home', 'last_triggered') -%}
+            Power is back at home.
+            {%- if since %} It was out from {{ (since | as_local).strftime('%H:%M') }} to about {{ (now() - timedelta(minutes=5)).strftime('%H:%M') }}.{% endif %}
+
   - alias: "UTE: power cut in the area"
     id: ute_power_cut
     trigger:
