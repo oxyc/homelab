@@ -13,6 +13,15 @@ atvloadly_enabled: false
 # Every hour, gives the start page (home-usage) the receipts that are saved in gondola.
 start_page_groceries_enabled: false
 
+# Every hour, gives the start page what was spent by card, from statements and purchase emails in an R2 bucket.
+# The parser, the card history and the key file are paths on the machine that runs the play, kept out of this repo.
+start_page_money_enabled: false
+start_page_money_scripts: ""        # folder with build_money_json.py and parse_card_statement.py
+start_page_money_history: ""        # CSV of card lines from before the bucket existed
+start_page_money_key_file: ""       # .env with R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY (read-only, this bucket only)
+start_page_money_r2_endpoint: ""    # https://<account id>.r2.cloudflarestorage.com
+start_page_money_bucket: ""
+
 # --- FUTURE: camera stack + Home Assistant (not deployed on this box yet) ---
 # The camera stack (Frigate + Caddy) runs as an UNPRIVILEGED Incus container with an Incus `gpu`
 # device (renderD128), and Home Assistant + Mosquitto in a container of their own. Both are opt-in

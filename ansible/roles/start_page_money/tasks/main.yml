@@ -1,0 +1,112 @@
+# start_page_money: every hour, give the start page (home-usage) what was spent by card, from the card statements and
+# purchase emails kept in a private R2 bucket. Opt-in via start_page_money_enabled.
+# The parser and its rules say who spends what where, so they are not in this public repo: the play copies them from
+# start_page_money_scripts on the machine it runs on. The key to the bucket is read-only and read from
+# start_page_money_key_file there too.
+- name: Install what the job needs
+  ansible.builtin.apt:
+    name: [rclone, poppler-utils]
+    state: present
+
+- name: Add the user the job runs as (it reads mail from outside, so not as root)
+  ansible.builtin.user:
+    name: money
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
+    home: /var/lib/start-page-money
+
+- name: Make its folders
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: money
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: /opt/start-page-money, owner: root, mode: "0755"}
+    - {path: /etc/start-page-money, owner: root, mode: "0750"}
+    - {path: /var/lib/start-page-money, owner: money, mode: "0750"}
+
+- name: Copy the parser
+  ansible.builtin.copy:
+    src: "{{ start_page_money_scripts }}/{{ item }}"
+    dest: "/opt/start-page-money/{{ item }}"
+    mode: "0644"
+  loop: [build_money_json.py, parse_card_statement.py]
+  diff: false  # private
+
+- name: Copy the card lines from before the bucket existed
+  ansible.builtin.copy:
+    src: "{{ start_page_money_history }}"
+    dest: /var/lib/start-page-money/history.csv
+    owner: money
+    group: money
+    mode: "0640"
+  diff: false  # private
+
+- name: Give it the read-only key to the bucket
+  ansible.builtin.copy:
+    dest: /etc/start-page-money/r2.env
+    owner: root
+    group: money
+    mode: "0640"
+    content: |
+      RCLONE_CONFIG_R2_TYPE=s3
+      RCLONE_CONFIG_R2_PROVIDER=Cloudflare
+      RCLONE_CONFIG_R2_ENDPOINT={{ start_page_money_r2_endpoint }}
+      RCLONE_CONFIG_R2_ACCESS_KEY_ID={{ keys | regex_search('(?m)^R2_ACCESS_KEY_ID=["\']?([^"\'\n]+)', '\1') | first }}
+      RCLONE_CONFIG_R2_SECRET_ACCESS_KEY={{ keys | regex_search('(?m)^R2_SECRET_ACCESS_KEY=["\']?([^"\'\n]+)', '\1') | first }}
+  vars:
+    keys: "{{ lookup('ansible.builtin.file', start_page_money_key_file) }}"
+  no_log: true
+
+- name: Install the script that hands it over
+  ansible.builtin.copy:
+    src: start-page-money
+    dest: /usr/local/bin/start-page-money
+    mode: "0755"
+
+- name: Install its service + timer
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/start-page-money.{{ item.type }}"
+    content: "{{ item.content }}"
+    mode: "0644"
+  loop:
+    - type: service
+      content: |
+        [Unit]
+        Description=Give the start page what was spent by card
+        Wants=network-online.target
+        After=network-online.target incus.service
+        [Service]
+        Type=oneshot
+        User=money
+        WorkingDirectory=/var/lib/start-page-money
+        EnvironmentFile=/etc/start-page-money/r2.env
+        UMask=0027
+        ExecStart=/usr/bin/rclone copy r2:{{ start_page_money_bucket }} inbox
+        ExecStart=/bin/sh -c 'python3 /opt/start-page-money/build_money_json.py history.csv inbox >money.new && mv money.new money.json'
+        # "+" runs as root, who alone can write into the home-usage container
+        ExecStart=+/usr/local/bin/start-page-money
+        NoNewPrivileges=yes
+        PrivateTmp=yes
+        ProtectSystem=strict
+        ProtectHome=yes
+        ReadWritePaths=/var/lib/start-page-money
+    - type: timer
+      content: |
+        [Timer]
+        # After start-page-groceries (10 past), before home-usage-weather.timer builds the page at 20 past
+        OnCalendar=*:15
+        [Install]
+        WantedBy=timers.target
+  loop_control:
+    label: "{{ item.type }}"
+
+- name: Enable the timer
+  ansible.builtin.systemd:
+    name: start-page-money.timer
+    enabled: true
+    state: started
+    daemon_reload: true

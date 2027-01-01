@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Gives the start page (home-usage) the money.json that start-page-money.service just built as the money user. The page
+# is built again every hour and takes it along. The format is described in home-usage's README.
+set -euo pipefail
+
+incus exec home-usage --cwd /var/lib/home-usage -T -- runuser -u usage -- \
+  sh -c 'umask 027; cat >money.new && mv money.new money.json' </var/lib/start-page-money/money.json
