@@ -1,0 +1,243 @@
+#!/usr/bin/env bash
+# Gives the start page (home-usage) which of the usual groceries are on offer today in the shops of an area, and which got
+# dearer. From the prices and the receipts in Gondola, which is only read. The format is described in home-usage's README.
+#
+#   start-page-prices <area>   the slug of one of Gondola's locations
+#
+# It runs on the host for the same reasons as start-page-groceries.
+set -euo pipefail
+
+prices=$(incus exec gondola -T -- runuser -u deploy -- timeout 300 nice python3 - "$1" <<'PYTHON'
+import json
+import re
+import sqlite3
+import sys
+import unicodedata
+from collections import defaultdict
+from datetime import date, timedelta
+from statistics import median, median_high
+
+BOUGHT = 180        # days of receipts that say what is usual
+USUAL = 60          # days of prices that say what something normally costs
+LOWEST = 30         # an offer is the lowest price in this many days
+OFFER = 0.9         # and at most this part of the usual price
+ENOUGH = 10         # fewer days of prices than this say nothing about an offer
+ALIKE = 0.34        # part of the words that two names of the same brand, kind and size share at least
+SANE = (0.5, 2)     # further apart than this it's another product or a wrong number
+FRESH = ("fresh", "produce")
+# The beginning of words in the names of food that isn't sold fresh
+TREATED = re.compile(r"\b(congelad|lata\b|enlatad|gajos|cubos|pelad|cocid|organic|deshidratad|polvo|pure|hamburguesa)")
+# Words that say nothing about what is in it
+PACKING = set("x de con en y a al el la los las un una para por aprox bolsa botella caja envase lata mini pack paquete pet pote retornable unidad unidades u un und ml l lt g gr kg cc".split())
+
+today = date.today()
+ago = lambda days: (today - timedelta(days)).isoformat()
+db = sqlite3.connect("file:/opt/grocery-tracker/data/prices.db?mode=ro", uri=True, timeout=30)
+ask = lambda sql, *values: db.execute(sql, values).fetchall()
+
+area, area_name, is_default = ask("SELECT id, name, is_default FROM locations WHERE slug = ?", sys.argv[1])[0]
+shops = {
+    store: {"name": name, "regional": mode == "regional"}
+    for store, name, mode in ask("""
+        SELECT s.id, s.name, sl.pricing_mode FROM store_locations sl JOIN stores s ON s.id = sl.store_id
+        WHERE sl.location_id = ? AND sl.fulfillment_mode = 'local'""", area)
+}
+# The shop of the receipts says what each product is
+home = ask("SELECT store_id FROM receipts WHERE user_id = 1 GROUP BY 1 ORDER BY count(*) DESC LIMIT 1")[0][0]
+
+
+def plain(name):
+    return "".join(c for c in unicodedata.normalize("NFD", name.lower()) if not unicodedata.combining(c))
+
+
+def words(name):
+    return {word for word in re.findall(r"[a-z]+", plain(name)) if word not in PACKING}
+
+
+def maker(one):
+    """Return a brand without what shops write differently, like LAY'S and LAYS."""
+    return re.sub(r"[^a-z0-9]", "", plain(one["brand"]))
+
+
+def alike(a, b):
+    return len(a & b) / len(a | b) if a | b else 1
+
+
+# Where a shop has other prices in this area, a day without them would show those of the default area
+there = defaultdict(dict)
+for store, day, n in ask("SELECT store_id, day, count(*) FROM sku_location_price_overrides WHERE location_id = ? AND day >= ? GROUP BY 1, 2", area, ago(USUAL)):
+    there[store][day] = n
+read = {store: {day for day, n in days.items() if n >= median(days.values()) / 2} for store, days in there.items()}
+
+
+def known(store, day):
+    return is_default or not shops[store]["regional"] or day in read.get(store, ())
+
+
+# What each shop has on its newest day
+here = set(ask("SELECT store_id, external_id FROM sku_location_presence WHERE location_id = ? AND last_day IS NULL", area))
+stock = defaultdict(list)
+newest = {}
+for store, external, day, kind, name, brand, pack, unit, sold in ask("""
+    SELECT o.store_id, o.external_id, substr(o.scraped_at, 1, 10), m.canonical_id, k.name_raw, coalesce(k.display_brand, k.brand), k.pack_size_g, k.base_unit, o.unit
+    FROM observations o JOIN skus k ON k.store_id = o.store_id AND k.external_id = o.external_id JOIN product_matches m ON m.observation_id = o.id
+    WHERE o.scraped_at >= ? AND o.price_uyu > 0 ORDER BY o.scraped_at""", ago(1)):
+    if store not in shops or not known(store, day) or (shops[store]["regional"] and not is_default and (store, external) not in here):
+        continue
+    if day > newest.get(store, ""):
+        newest[store] = day
+        for key in [key for key in stock if key[0] == store]:
+            del stock[key]
+    # What is sold by weight in pieces of more than a kilo has a price per kilo already, and it was divided once more
+    if sold == "kg" and (pack or 0) > 1000:
+        continue
+    brand = "" if not brand or brand == "-" else brand.upper()
+    stock[store, kind].append({"id": external, "name": name, "brand": brand, "pack": pack, "unit": unit, "words": words(name) - words(brand)})
+
+# What is usual: each product that was bought, as what the shop sells today. Fresh food has no brand, so the kind counts.
+products = {}
+whole = 0
+for name, kind, kind_name, family, day, pesos in ask("""
+    SELECT l.name_raw, p.id, p.name, p.family, substr(r.purchased_at, 1, 10), l.price_uyu
+    FROM receipt_lines l JOIN receipts r ON r.id = l.receipt_id JOIN canonical_products p ON p.id = l.canonical_id
+    WHERE r.user_id = 1 AND r.purchased_at >= ? AND p.family IS NOT NULL""", ago(BOUGHT)):
+    whole += pesos
+    if family in FRESH:
+        key, mine = ("kind", kind), None
+    else:
+        pool = [one for one in stock[home, kind] if not one["brand"] or words(one["brand"]) <= words(name)]
+        size = {float(n.replace(",", ".")) * {"g": 1, "gr": 1, "ml": 1, "cc": 1}.get(unit, 1000) for n, unit in re.findall(r"(\d+(?:[.,]\d+)?)\s*(kg|gr|g|ml|cc|lt|l)\b", name.lower())}
+        pool = [one for one in pool if not size or not one["pack"] or any(abs(one["pack"] / n - 1) < 0.05 for n in size if n)]
+        mine = max(pool, key=lambda one: alike(one["words"], words(name) - words(one["brand"])), default=None)
+        if not mine or alike(mine["words"], words(name) - words(mine["brand"])) < 0.6:
+            continue
+        key = ("product", mine["id"])
+    product = products.setdefault(key, {"kind": kind, "name": mine["name"] if mine else kind_name, "mine": mine, "pesos": 0, "days": set()})
+    product["pesos"] += pesos
+    product["days"].add(day)
+
+
+def series(store, external, since):
+    """Return the prices of a product by day: in the default area, and in this one with its multi-buy offer."""
+    base, local = {}, {}
+    rows = ask("""
+        SELECT substr(o.scraped_at, 1, 10), o.price_uyu, o.price_per_base_uyu, o.promo_qty, o.promo_total_uyu, l.price_uyu, l.price_per_base_uyu, l.promo_qty, l.promo_total_uyu
+        FROM observations o LEFT JOIN sku_location_price_overrides l
+          ON l.location_id = ? AND l.store_id = o.store_id AND l.external_id = o.external_id AND l.day = substr(o.scraped_at, 1, 10)
+        WHERE o.store_id = ? AND o.external_id = ? AND o.scraped_at >= ? AND o.price_uyu > 0 ORDER BY o.scraped_at""", area, store, external, since)
+    for day, *row in rows:
+        base[day] = row[:4]
+        if known(store, day):
+            local[day] = row[4:] if row[4] else row[:4]
+    return base, local
+
+
+def usual(prices, column):
+    values = [price[column] for day, price in prices.items() if day >= ago(LOWEST) and price[column]]
+    # With two days the dearer one, so that one day with a discount isn't what is usual
+    return median_high(values) if values else None
+
+
+def match(product, store):
+    """Return what a shop has of the same brand, kind and size."""
+    pool, mine = stock[store, product["kind"]], product["mine"]
+    if store == home:
+        return mine
+    pool = [one for one in pool if one["brand"] and maker(one) == maker(mine) and one["pack"] and mine["pack"] and abs(one["pack"] / mine["pack"] - 1) < 0.03]
+    best = max(pool, key=lambda one: alike(one["words"], mine["words"]), default=None)
+    return best if best and alike(best["words"], mine["words"]) >= ALIKE else None
+
+
+def cheapest(kind, store):
+    """Return the prices by day of the fresh food of a kind that normally costs least per kilo."""
+    loose = [one for one in stock[store, kind] if one["unit"] == "kg" and not TREATED.search(plain(one["name"]))]
+    found = [(usual(local, 1), one, base, local) for one in loose for base, local in [series(store, one["id"], ago(USUAL))]]
+    found = [row for row in found if row[0]]
+    return min(found, key=lambda row: row[0], default=None)
+
+
+def offer(product, store, one, base, local, column):
+    """Return today's price if it is the lowest in a while and well under the usual one."""
+    day = newest[store]
+    if day not in local or day not in base:
+        return None
+    price, _, number, together = local[day]
+    multi = column == 0 and number and together and together / number < price
+    now = together / number if multi else local[day][column]
+    # A new area has few days. Until it has enough, the default area says how far this is from the usual price.
+    long = {d: p[column] for d, p in local.items() if p[column]}
+    factor = 1
+    if len(long) < ENOUGH and base[day][column]:
+        long = {d: p[column] for d, p in base.items() if p[column]}
+        factor = local[day][column] / base[day][column]
+    earlier = [p for d, p in long.items() if d != day]
+    if not now or len(earlier) < ENOUGH:
+        return None
+    normal = median(earlier) * factor
+    low = min(p for d, p in long.items() if d != day and d >= ago(LOWEST)) * factor if any(d >= ago(LOWEST) for d in long if d != day) else 0
+    if not SANE[0] * normal <= now <= OFFER * normal or now > low * 1.005:
+        return None
+    return {"what": product["name"], "shop": shops[store]["name"], "pesos": round(now, 1), "usual": round(normal, 1), "per": "kg" if column else None} | ({"buy": number} if multi else {})
+
+
+offers, levels = [], defaultdict(list)
+for product in products.values():
+    column = 0 if product["mine"] else 1
+    found = {}
+    for store in newest:
+        if column:
+            best = cheapest(product["kind"], store)
+            if best:
+                found[store] = best
+        else:
+            one = match(product, store)
+            if one:
+                base, local = series(store, one["id"], ago(USUAL))
+                found[store] = (usual(local, 0), one, base, local)
+    for store, (normal, _, _, local) in found.items():
+        if normal and newest[store] in local and local[newest[store]][column]:
+            levels[store].append(local[newest[store]][column] / normal)
+    if len(product["days"]) < 2:
+        continue
+    # An offer that costs more than another shop normally takes isn't one
+    least = min((normal for normal, *_ in found.values() if normal), default=0)
+    good = [offer(product, store, one, base, local, column) for store, (_, one, base, local) in found.items()]
+    good = [one for one in good if one and one["pesos"] <= least]
+    if good:
+        offers.append(min(good, key=lambda one: one["pesos"]) | {"spent": product["pesos"]})
+
+# What got dearer where the receipts are from, in the default area because that one has the longest history. Offers come
+# and go, so it's the price that is exceeded on one day in five: the one on the shelf without an offer.
+mean = lambda rows, column: sum(row[0] * row[column] for row in rows) / sum(row[0] for row in rows)
+shelf = lambda prices: sorted(prices)[int(len(prices) * 0.8)]
+then, changes = ago(BOUGHT - USUAL), []
+for product in products.values():
+    pool = [product["mine"]] if product["mine"] else [one for one in stock[home, product["kind"]] if one["unit"] == "kg"]
+    if len(pool) != 1:
+        continue
+    start, end = [], []
+    for day, pesos in ask("SELECT substr(scraped_at, 1, 10), price_uyu FROM observations WHERE store_id = ? AND external_id = ? AND scraped_at >= ? AND price_uyu > 0", home, pool[0]["id"], ago(BOUGHT)):
+        if day < then:
+            start.append(pesos)
+        elif day >= ago(USUAL):
+            end.append(pesos)
+    if min(len(start), len(end)) >= 2 * ENOUGH and SANE[0] <= shelf(end) / shelf(start) <= SANE[1]:
+        changes.append((product["pesos"], shelf(end) / shelf(start), product["name"], shelf(start), shelf(end)))
+changes.sort(key=lambda row: -row[0] * abs(row[1] - 1))
+dearer = {
+    "since": ago(BOUGHT), "n": len(changes), "part": round(sum(row[0] for row in changes) / whole, 2), "ratio": round(mean(changes, 1), 3),
+    "same": sum(abs(row[1] - 1) < 0.03 for row in changes), "most": changes[0][2], "without": round(mean(changes[1:], 1), 3),
+    "products": [[name, before, now] for _, ratio, name, before, now in changes if abs(ratio - 1) >= 0.03][:24],
+} if len(changes) >= ENOUGH else None
+
+print(json.dumps({
+    "day": max(newest.values()), "area": area_name, "shop": shops[home]["name"], "place": ask("SELECT name FROM locations WHERE is_default")[0][0],
+    "offers": sorted(offers, key=lambda one: -one.pop("spent") * (1 - one["pesos"] / one["usual"])),
+    # A shop with nearly everything cheaper than usual
+    "off": [[shops[store]["name"], round(median(ratios), 2)] for store, ratios in levels.items() if len(ratios) >= ENOUGH and median(ratios) <= 0.95],
+    "dearer": dearer,
+}, ensure_ascii=False))
+PYTHON
+)
+incus exec home-usage --cwd /var/lib/home-usage -T -- runuser -u usage -- \
+  sh -c 'umask 027; cat >prices.new && mv prices.new prices.json' <<<"$prices"

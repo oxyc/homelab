@@ -1,4 +1,5 @@
-# start_page_groceries: every morning, give the start page (home-usage) the receipts that are saved in gondola.
+# start_page_groceries: every morning, give the start page (home-usage) the receipts that are saved in gondola. With
+# start_page_groceries_area also what of them is on offer and got dearer, once gondola has read the prices of the day.
 # Opt-in via start_page_groceries_enabled. Needs both containers, set up by their own repos.
 - name: Install the script that hands over the receipts
   ansible.builtin.copy:
@@ -37,3 +38,45 @@
     enabled: true
     state: started
     daemon_reload: true
+
+- name: Install the script that hands over the prices
+  ansible.builtin.copy:
+    src: start-page-prices
+    dest: /usr/local/bin/start-page-prices
+    mode: "0755"
+  when: start_page_groceries_area | default("") | length > 0
+
+- name: Install its service + timer
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/start-page-prices.{{ item.type }}"
+    content: "{{ item.content }}"
+    mode: "0644"
+  loop:
+    - type: service
+      content: |
+        [Unit]
+        Description=Give the start page the prices in gondola
+        After=incus.service
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/bin/start-page-prices {{ start_page_groceries_area | default("") }}
+    - type: timer
+      content: |
+        [Timer]
+        # Gondola starts reading the prices at 01:00 and takes three to five hours, and longer on a bad day
+        OnCalendar=06:20
+        OnCalendar=13:40
+        Persistent=true
+        [Install]
+        WantedBy=timers.target
+  loop_control:
+    label: "{{ item.type }}"
+  when: start_page_groceries_area | default("") | length > 0
+
+- name: Enable the timer of the prices
+  ansible.builtin.systemd:
+    name: start-page-prices.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: start_page_groceries_area | default("") | length > 0
