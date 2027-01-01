@@ -1,5 +1,6 @@
 # start_page_money: three times a day, give the start page (home-usage) what was spent by card, from the card statements
-# and purchase emails kept in a private R2 bucket. Opt-in via start_page_money_enabled.
+# and purchase emails kept in a private R2 bucket. With start_page_money_bank_key also what a bank account paid, which
+# files/start-page-bank reads through Enable Banking. Opt-in via start_page_money_enabled.
 # The parser and its rules say who spends what where, so they are not in this public repo: the play copies them from
 # start_page_money_scripts on the machine it runs on. The key to the bucket is read-only and read from
 # start_page_money_key_file there too.
@@ -61,11 +62,34 @@
     keys: "{{ lookup('ansible.builtin.file', start_page_money_key_file) }}"
   no_log: true
 
-- name: Install the script that hands it over
+# Its owner also has to approve it in the bank, again every half a year:
+#   runuser -u money -- start-page-bank --link <bank> <country>     prints an address. Open it and approve.
+#   runuser -u money -- start-page-bank --approved '<address>'      with the address where the browser ends up
+- name: Make a folder for the key to the bank account
+  ansible.builtin.file:
+    path: /etc/start-page-money/bank
+    state: directory
+    owner: root
+    group: money
+    mode: "0750"
+  when: start_page_money_bank_key | length > 0
+
+- name: Give it the key to the bank account, which can only read
   ansible.builtin.copy:
-    src: start-page-money
-    dest: /usr/local/bin/start-page-money
+    src: "{{ start_page_money_bank_key }}"
+    dest: "/etc/start-page-money/bank/{{ start_page_money_bank_key | basename }}"
+    owner: root
+    group: money
+    mode: "0640"
+  when: start_page_money_bank_key | length > 0
+  no_log: true
+
+- name: Install the scripts that read the bank account and hand everything over
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/usr/local/bin/{{ item }}"
     mode: "0755"
+  loop: [start-page-bank, start-page-money]
 
 - name: Install its service + timer
   ansible.builtin.copy:
@@ -86,7 +110,11 @@
         EnvironmentFile=/etc/start-page-money/r2.env
         UMask=0027
         ExecStart=/usr/bin/rclone copy r2:{{ start_page_money_bucket }} inbox
-        ExecStart=/bin/sh -c 'python3 /opt/start-page-money/build_money_json.py history.csv inbox >money.new && mv money.new money.json'
+        {% if start_page_money_bank_key %}
+        # "-" goes on without it. The start page says so when nothing new has come for three days.
+        ExecStart=-/usr/local/bin/start-page-bank
+        {% endif %}
+        ExecStart=/bin/sh -c 'python3 /opt/start-page-money/build_money_json.py history.csv inbox bank.json >money.new && mv money.new money.json'
         # "+" runs as root, who alone can write into the home-usage container
         ExecStart=+/usr/local/bin/start-page-money
         NoNewPrivileges=yes

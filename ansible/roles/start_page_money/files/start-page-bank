@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Saves what a bank account paid in bank.json, through Enable Banking (https://enablebanking.com/), which only reads.
+
+  start-page-bank                       get the newest purchases. start-page-money.service does this.
+  start-page-bank --link NAME COUNTRY   print the address where the bank asks its owner for approval
+  start-page-bank --approved ADDRESS    save the approval, and get what there is since START. Do it within the hour:
+                                        after that the bank only has the last 90 days.
+
+An approval lasts at most 180 days. ADDRESS is where the browser ends up after it. The key signs every request, and is
+the only file in BANK_KEY_DIR: its name is the ID of the application at Enable Banking.
+"""
+import base64
+import json
+import os
+import secrets
+import subprocess
+import sys
+import time
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.parse import parse_qs, urlencode, urlparse
+from urllib.request import Request, urlopen
+
+KEY = next(Path(os.environ.get("BANK_KEY_DIR", "/etc/start-page-money/bank")).glob("*.pem"))
+FOLDER = Path(os.environ.get("BANK_DATA", "/var/lib/start-page-money"))
+STATE, SESSION, SAVED = (FOLDER / name for name in ("bank-state", "bank-session.json", "bank.json"))
+START = "2026-01-01"
+# Transfers, exchanges and money that comes in aren't spending, and nobody needs them on the page
+SPENDING = ("CARD_PAYMENT", "CARD_REFUND", "ATM", "CHARGE", "FEE", "REWARD")
+
+
+def encode(data):
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def ask(path, data=None):
+    """Return Enable Banking's answer. What goes wrong there ends the program, with its reason."""
+    now = int(time.time())
+    head = {"typ": "JWT", "alg": "RS256", "kid": KEY.stem}
+    body = {"iss": "enablebanking.com", "aud": "api.enablebanking.com", "iat": now, "exp": now + 300}
+    text = ".".join(encode(json.dumps(part).encode()) for part in (head, body))
+    signed = subprocess.run(["openssl", "dgst", "-sha256", "-sign", KEY], input=text.encode(), capture_output=True, check=True)
+    request = Request(
+        f"https://api.enablebanking.com{path}", data=data and json.dumps(data).encode(),
+        headers={"Authorization": f"Bearer {text}.{encode(signed.stdout)}", "Content-Type": "application/json"},
+    )
+    try:
+        with urlopen(request, timeout=30) as answer:
+            return json.load(answer)
+    except HTTPError as error:
+        sys.exit(f"Enable Banking refused {path.split('?')[0].split('/')[1]}: {error.code} {error.read()[:300].decode(errors='replace')}")
+
+
+def save(path, data):
+    new = path.with_name(path.name + ".new")
+    new.touch(mode=0o640)
+    new.write_text(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False))
+    new.replace(path)
+
+
+def link(name, country):
+    bank = next((b for b in ask(f"/aspsps?{urlencode({'country': country, 'psu_type': 'personal'})}")["aspsps"] if b["name"] == name), None)
+    if not bank:
+        sys.exit(f"No bank called {name} in {country}")
+    until = datetime.now(timezone.utc) + timedelta(seconds=bank["maximum_consent_validity"] - 600)
+    state = secrets.token_urlsafe(16)
+    answer = ask("/auth", {
+        "access": {"valid_until": until.isoformat(), "balances": True, "transactions": True},
+        "aspsp": {"name": name, "country": country}, "psu_type": "personal", "state": state,
+        "redirect_url": ask("/application")["redirect_urls"][0],
+    })
+    save(STATE, state)
+    return answer["url"]
+
+
+def approve(address):
+    found = parse_qs(urlparse(address).query)
+    if "code" not in found:
+        sys.exit(f"The bank gave no approval: {found.get('error')}")
+    if found["state"][0] != STATE.read_text():
+        sys.exit("This address belongs to another link")
+    save(SESSION, ask("/sessions", {"code": found["code"][0]}))
+
+
+def movements(account, first):
+    """Yield an account's booked purchases and fees from a day on. Money back is negative."""
+    key = None
+    while True:
+        # "longest" gives what the bank has if that is less than what is asked for
+        query = {"date_from": first, "strategy": "longest"} | ({"continuation_key": key} if key else {})
+        answer = ask(f"/accounts/{account['uid']}/transactions?{urlencode(query)}")
+        for line in answer["transactions"]:
+            kind, day = line["bank_transaction_code"]["code"], line["booking_date"]
+            if line["status"] != "BOOK" or kind not in SPENDING or day < first:
+                continue
+            amount = float(line["transaction_amount"]["amount"]) * (1 if line["credit_debit_indicator"] == "DBIT" else -1)
+            # How much of the currency of the shop one of the account's own is, or the other way around for money back
+            rate = float((line.get("exchange_rate") or {}).get("exchange_rate") or 1)
+            yield {
+                "id": line["entry_reference"], "day": day, "kind": kind, "what": (line["remittance_information"] or [""])[0],
+                "amount": amount, "currency": account["currency"], "rate": 1 / rate if rate < 0.1 else rate,
+            }
+        key = answer.get("continuation_key")
+        if not key:
+            return
+
+
+def update(first):
+    session = json.loads(SESSION.read_text())
+    # What is saved stays, because the bank doesn't give old purchases again
+    saved = json.loads(SAVED.read_text())["lines"] if SAVED.exists() else []
+    lines, balances = {(l["currency"], l["id"], l["kind"], l["amount"]): l for l in saved}, {}
+    for account in session["accounts"]:
+        for line in movements(account, first):
+            lines[line["currency"], line["id"], line["kind"], line["amount"]] = line
+        balances[account["currency"]] = float(ask(f"/accounts/{account['uid']}/balances")["balances"][0]["balance_amount"]["amount"])
+    save(SAVED, {
+        "bank": session["aspsp"]["name"], "day": date.today().isoformat(), "until": session["access"]["valid_until"][:10],
+        "balances": balances, "lines": sorted(lines.values(), key=lambda l: l["day"]),
+    })
+    print(f"{len(lines)} purchases and fees, approved until {session['access']['valid_until'][:10]}")
+
+
+if sys.argv[1:2] == ["--link"]:
+    print(link(*sys.argv[2:4]))
+elif sys.argv[1:2] == ["--approved"]:
+    approve(sys.argv[2])
+    update(START)
+else:
+    # Some purchases are only booked days later
+    update((date.today() - timedelta(days=30)).isoformat())

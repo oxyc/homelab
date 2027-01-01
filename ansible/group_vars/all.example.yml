@@ -21,6 +21,7 @@ start_page_money_history: ""        # CSV of card lines from before the bucket e
 start_page_money_key_file: ""       # .env with R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY (read-only, this bucket only)
 start_page_money_r2_endpoint: ""    # https://<account id>.r2.cloudflarestorage.com
 start_page_money_bucket: ""
+start_page_money_bank_key: ""        # optional: <application ID>.pem of Enable Banking, to read a bank account
 
 # --- FUTURE: camera stack + Home Assistant (not deployed on this box yet) ---
 # The camera stack (Frigate + Caddy) runs as an UNPRIVILEGED Incus container with an Incus `gpu`
