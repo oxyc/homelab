@@ -45,6 +45,9 @@
     - role: incus_app          # OPT-IN (app_enabled): a bare isolated podman-capable container (its app self-provisions)
       tags: [app]
       when: app_enabled | default(false)
+    - role: start_page_groceries  # OPT-IN (start_page_groceries_enabled): receipts from gondola on the start page
+      tags: [app, groceries]
+      when: start_page_groceries_enabled | default(false)
     - role: cloudflare_tunnel  # OPT-IN: mixed-policy homelab tunnel (public Den + Access-protected services)
       tags: [tunnel, remote]   # Runs in a dedicated Incus connector so its trusted-proxy source is unique.
       when: tunnel_enabled | default(false)
