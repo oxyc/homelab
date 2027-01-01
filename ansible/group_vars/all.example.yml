@@ -10,10 +10,10 @@ app_enabled: false
 # Needs a few manual steps after the play (Apple ID sign-in, TV pairing): see atvloadly/README.md.
 atvloadly_enabled: false
 
-# Every hour, gives the start page (home-usage) the receipts that are saved in gondola.
+# Every morning, gives the start page (home-usage) the receipts that are saved in gondola.
 start_page_groceries_enabled: false
 
-# Every hour, gives the start page what was spent by card, from statements and purchase emails in an R2 bucket.
+# Every morning, gives the start page what was spent by card, from statements and purchase emails in an R2 bucket.
 # The parser, the card history and the key file are paths on the machine that runs the play, kept out of this repo.
 start_page_money_enabled: false
 start_page_money_scripts: ""        # folder with build_money_json.py and parse_card_statement.py

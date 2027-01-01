@@ -1,4 +1,4 @@
-# start_page_money: every hour, give the start page (home-usage) what was spent by card, from the card statements and
+# start_page_money: every morning, give the start page (home-usage) what was spent by card, from the card statements and
 # purchase emails kept in a private R2 bucket. Opt-in via start_page_money_enabled.
 # The parser and its rules say who spends what where, so they are not in this public repo: the play copies them from
 # start_page_money_scripts on the machine it runs on. The key to the bucket is read-only and read from
@@ -97,8 +97,9 @@
     - type: timer
       content: |
         [Timer]
-        # After start-page-groceries (10 past), before home-usage-weather.timer builds the page at 20 past
-        OnCalendar=*:15
+        # Before home-usage.timer builds the page at 06:30
+        OnCalendar=06:15
+        Persistent=true
         [Install]
         WantedBy=timers.target
   loop_control:

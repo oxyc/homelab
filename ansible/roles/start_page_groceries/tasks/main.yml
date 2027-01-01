@@ -1,4 +1,4 @@
-# start_page_groceries: every hour, give the start page (home-usage) the receipts that are saved in gondola.
+# start_page_groceries: every morning, give the start page (home-usage) the receipts that are saved in gondola.
 # Opt-in via start_page_groceries_enabled. Needs both containers, set up by their own repos.
 - name: Install the script that hands over the receipts
   ansible.builtin.copy:
@@ -23,8 +23,9 @@
     - type: timer
       content: |
         [Timer]
-        # Shortly before home-usage-weather.timer builds the page, at 20 past
-        OnCalendar=*:10
+        # Before home-usage.timer builds the page at 06:30
+        OnCalendar=06:10
+        Persistent=true
         [Install]
         WantedBy=timers.target
   loop_control:
